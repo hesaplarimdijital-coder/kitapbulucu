@@ -153,6 +153,14 @@ Hız: sözcük dağarcığı sıralı dizi (önek için ikili arama), sözcük �
 
 Uygulandı (S-09): `text.Fold` (`turkish` = düzey 1, `ascii` = düzey 2, `words`), `search.SearchIndex.build(Map<Owner, List<Book>>)` ve `search(query, owner?, limit)`. Sözcük dağarcığı sıralı dizi; her sözcüğün düzey bayrağı (1/2) ve `(kitapNo shl 1) or alan` biçiminde listesi var. Sorgu sözcüğü için adaylar `IntArray` (kitap başına en iyi eşleşme; `tür*4 + (düzey-1)*2 + alan`), kesişim dizileri tarayarak. Katman içi sıra: ad önce, düzey 1 önce, tam sözcük önek'ten önce, kısa ad, sonra `Collator(tr)` anahtarı (dizin kurulurken hesaplanır). Sorgudaki kesme işaretli sözcük yalnızca bitişik biçimiyle aranır. Yakın eşleşme (`MatchKind.NEAR`, katman 5) ve öneri S-10'da.
 
+Uygulandı (inceleme sonrası düzeltmeler):
+
+- Türkçe harfli sorgu sözcüğü ayrıca ASCII'ye düzleştirilip aranır (tam ve önek; içerme değil, yoksa "aşk" her "maske"yi bulurdu): "suç" → "SUC", "çag" → "Çağ". Bu satırlar sorguyu düzleştirmeden bulunanların hepsinin altında, yakın eşleşmelerin üstündedir.
+- İçinde rakam olan sözcük `search`'te yazım hatası sayılmaz: "1984" "1985"i bulmaz, "yok" denir. `suggest` yine önerebilir.
+- Ara ekranı bütün sonuçları alıp sonra gruplar (`limit = Int.MAX_VALUE`); önce kesilince sayı yanlış çıkıyor ve kitabın ikinci sahibi düşebiliyordu. Grup anahtarı dizin kurulurken hesaplanır (`SearchHit.groupKey`).
+- Grup anahtarı (`BookGroups.key`), tam ad sıralaması ve ekleme formunun "zaten var" uyarısı noktalamaya bakmaz ("A.Hamdi" = "A. Hamdi"). Yazmanın hangi satırı bulduğunu belirleyen `ChangeApplier.identity` noktalamaya bakar.
+- `Fold` bütün aksanları kaldırır (`ž→z`, `ø→o`) ve ayrı saklanan aksanı birleştirir; her zaman bir harfe bir harf (öneri listesindeki kalın yazı konumları buna dayanır).
+
 ## 10. İçe aktarma ve birleştirme (`importing`)
 
 İlk temizlikte uygulanan kurallar gelen her dosyaya aynen uygulanır (babanın dosyası 2 sütunlu, başlıksız ve büyük harfli gelmeye devam edebilir):
@@ -170,7 +178,9 @@ Başlıksız dosyada eşleme ekranı ilk satırları gösterip "1. sütun Kitap 
 Uygulama (S-23):
 
 - `text/Cleaning` `tools/temizleme/booklib.py` kurallarının Kotlin karşılığı (İMZALI çıkarma, ithaf, tür etiketi, cilt numarası).
-- `importing/MergePlan`: `clean` → `plan` → `changes`. Eşleme sırası: aynı kimlik (ad + yazar + imza, katlanmış) → ad + yazar tek eşse imza farkı "değişen" → aynı yazarda yazım hatası (EditDistance; sayıları farklı adlar asla) → kuşkulu çiftler (yalnızca sayısı farklı ya da cilt/sözcük eklenmiş ad) kullanıcıya sorulur. Yanıtlar `FileLinks.mergeDecisions` içinde (`decisionKey`), bir dahaki birleştirmede sorulmaz.
+- `importing/MergePlan`: `clean` → `plan` → `changes`. Eşleme sırası, her adım bütün satırlar için bitmeden sonrakine geçilmez (dosyadaki sıra sonucu değiştirmesin): aynı kimlik (ad + yazar + imza, katlanmış; birden çok satırda önce aynı raftaki) → ad + yazar tek eşse imza farkı → aynı yazarda yazım hatası (EditDistance) ve kuşkulu çiftler (yalnızca sayısı, sıra sözcüğü ya da tek harfi farklı, ya da cilt eklenmiş ad) kullanıcıya sorulur. Listedeki ad ve yazar birleştirmede değişmez. Yanıtlar `FileLinks.mergeDecisions` içinde (`decisionKey`), bir dahaki birleştirmede sorulmaz.
+- Birleştirme imzalı işaretini kaldırmaz ve `Adet`'i düşürmez, yalnızca ekler ve artırır (o sütunları olmayan dosya hepsini silerdi). Artış, dosyadaki toplam ile listede o kitabın bütün satırlarının toplamı arasındaki farktır: iki rafa ayrılmış kitap yeniden sayılmaz. Yalnızca harf büyüklüğü ve boşluk farkı değişiklik değildir. Düzeltmeler eklemelerden önce uygulanır.
+- Okuma (`BookTable.parse`; kendi dosyalarımız için de geçerli): başlığı olmayan dolu sütun da tanınmayan sütun olarak taşınır. Başlığın üstünde birden çok hücresi dolu satır varsa (kitap olabilir) dosya eşleme ekranına gider. Araya karışmış başlık satırı ancak içinde yalnızca başlık sözcükleri varsa ve `Adet`'inde sayı yoksa atılır ("Kitap / Yazar" adlı kitap kalır). `İmzalı` hücresindeki başka yazı ("Ayşe'ye imzalı") imzalı sayılır ve Not'a geçer.
 - Gelen kitaplar hedef dosyanın tanınmayan sütunlarına uydurulur (`fitTo`, boş). Gelen dosyanın kendi fazla sütunları alınmaz.
 - Ekran (`ui/importing/ImportScreen`) ayrı bir yol değil, Ekle/Düzenle gibi içeriğin üstünde açılır. Seçimler: yeniler varsayılan açık, değişenler açık, dosyada olmayanlar kapalı; soru yanıtlanmadan "Uygula" kapalı. Öteki kişinin listesine yazmadan önce onay sorulur.
 - "Uygula" tek `submitAll` çağrısıdır: tek geri alma adımı, tek `pending.json` yazımı, sonra her zamanki güvenli yazma (yedek dahil). Binlerce değişiklik için `ChangeApplier.Rows` her satırın kimliğini bir kez hesaplar ve sayar; kimliği olmayan kitap aramasız eklenir (7.000 ekleme + 1.000 düzeltme/silme 7.000 satırda testte 2 sn'nin altında).
