@@ -38,16 +38,33 @@ class PendingChanges(private val file: File) {
         save()
     }
 
+    /** Takes out changes that have been written; whatever waited for them may go now. */
     @Synchronized
     fun remove(ids: Collection<String>) {
         ensureLoaded()
         if (changes.removeAll { it.id in ids }) save()
     }
 
+    /**
+     * Drops [owner]'s changes unwritten. A change to the other file that waits for one of them goes
+     * with it: the book was never written to its new place, so it must not leave the old one.
+     */
     @Synchronized
     fun clear(owner: Owner) {
         ensureLoaded()
-        if (changes.removeAll { it.owner == owner }) save()
+        val dropped = changes.filter { it.owner == owner }.mapTo(HashSet()) { it.id }
+        if (dropped.isEmpty()) return
+        drop(dropped)
+        save()
+    }
+
+    /** Removes the changes with these [ids] and, step by step, every change that waits for a removed one. */
+    private fun drop(ids: MutableSet<String>) {
+        do {
+            val waiting = changes.filter { it.id !in ids && it.waitFor in ids }
+            waiting.mapTo(ids) { it.id }
+        } while (waiting.isNotEmpty())
+        changes.removeAll { it.id in ids }
     }
 
     private fun ensureLoaded() {
@@ -56,9 +73,13 @@ class PendingChanges(private val file: File) {
         if (!file.isFile) return
         try {
             val array = JSONObject(file.readText()).optJSONArray("changes") ?: return
+            val skipped = HashSet<String>()
             for (i in 0 until array.length()) {
-                ChangeJson.fromJson(array.getJSONObject(i))?.let(changes::add)
+                val json = array.getJSONObject(i)
+                val change = ChangeJson.fromJson(json)
+                if (change != null) changes.add(change) else skipped.add(json.optString("id"))
             }
+            drop(skipped) // a record that cannot be read will never be written: what waits for it must not go either
         } catch (e: Exception) {
             // an unreadable pending file is kept aside rather than silently dropped
             file.renameTo(File(file.parentFile, file.name + ".bozuk-" + System.currentTimeMillis()))

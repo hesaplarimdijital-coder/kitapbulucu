@@ -245,6 +245,7 @@ class LibraryStore(
     /** What undoes [changes], computed against what the screens show right now. */
     private fun inverses(changes: List<Change>): List<Change> {
         val tables = HashMap<Owner, ChangeApplier.Rows?>()
+        val inverseIds = HashMap<String, String>()
         val result = ArrayList<Change>(changes.size)
         for (change in changes) {
             val rows = tables.getOrPut(change.owner) { state(change.owner).table?.let { ChangeApplier.Rows(it.books) } }
@@ -258,7 +259,21 @@ class LibraryStore(
                 is Change.Remove -> Change.Add(change.owner, change.before)
             }
             result.add(inverse)
+            inverseIds[change.id] = inverse.id
             rows?.apply(change)
+        }
+        // what a change waited for is taken back only after the change itself is: a book going back is
+        // in its old file before it leaves the new one. Of several waiters the first one counts: its
+        // inverse is written last.
+        val waiters = HashMap<String, String>()
+        for (change in changes) change.waitFor?.let { waiters.putIfAbsent(it, inverseIds.getValue(change.id)) }
+        if (waiters.isNotEmpty()) changes.forEachIndexed { i, change ->
+            val wait = waiters[change.id] ?: return@forEachIndexed
+            result[i] = when (val inverse = result[i]) {
+                is Change.Add -> inverse
+                is Change.Edit -> inverse.copy(waitFor = wait)
+                is Change.Remove -> inverse.copy(waitFor = wait)
+            }
         }
         return result.reversed()
     }
@@ -342,7 +357,8 @@ class LibraryStore(
     /**
      * Puts a backup back (S-24): the file as it is now is backed up first, then the backup's
      * bytes are written and read back. Changes still pending for that list are dropped, since
-     * they were made on top of what is being replaced. [onResult] gets false on any failure.
+     * they were made on top of what is being replaced; so are changes to the other list that wait
+     * for one of them ([Change.waitFor]). [onResult] gets false on any failure.
      */
     fun restore(owner: Owner, backup: java.io.File, onResult: (Boolean) -> Unit = {}) {
         val link = links.link(owner) ?: return onResult(false)
@@ -364,6 +380,8 @@ class LibraryStore(
             }
             if (ok) {
                 pending.clear(owner)
+                // a move's other half, waiting for one of these, went with them: its list shows the book again
+                Owner.entries.filter { it != owner }.forEach(::refreshShown)
                 hashes.remove(owner)
                 refreshNow()
             }
@@ -467,7 +485,7 @@ class LibraryStore(
                 }
                 scanStrayFiles()
                 rebuildIndex()
-                // a Remove held back for its Add can go once that Add is written
+                // a change held back for another file can go once what it waits for is written
                 val released = pending.all().size < pendingBefore && Owner.entries.any { readyChanges(it).isNotEmpty() && links.link(it) != null }
                 if (released) refreshAgain = true
             } while (refreshAgain)
@@ -611,7 +629,7 @@ class LibraryStore(
     private fun readyChanges(owner: Owner): List<Change> {
         val all = pending.all()
         val ids = all.mapTo(HashSet()) { it.id }
-        return all.filter { it.owner == owner }.takeWhile { !(it is Change.Remove && it.waitFor != null && it.waitFor in ids) }
+        return all.filter { it.owner == owner }.takeWhile { it.waitFor == null || it.waitFor !in ids }
     }
 
     private suspend fun write(owner: Owner) {

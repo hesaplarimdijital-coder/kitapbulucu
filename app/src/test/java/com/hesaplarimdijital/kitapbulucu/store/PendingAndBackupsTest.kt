@@ -44,6 +44,45 @@ class PendingAndBackupsTest {
     }
 
     @Test
+    fun whatAnEditWaitsForSurvivesARestart() {
+        val file = File(folder.root, "pending.json")
+        val add = Change.Add(Owner.ME, book, at = 5L)
+        val waiting = Change.Edit(Owner.DAD, book, book.copy(copies = 1), at = 5L, waitFor = add.id)
+        PendingChanges(file).addAll(listOf(add, waiting))
+        assertEquals(listOf(add, waiting), PendingChanges(file).all())
+
+        // a file from before edits could wait
+        file.writeText("""{"changes":[{"type":"edit","owner":"DAD","id":"e","at":1,"before":{"title":"Kar","copies":2},"after":{"title":"Kar"}}]}""")
+        assertEquals(Change.Edit(Owner.DAD, Book("Kar", copies = 2), Book("Kar"), "e", 1L), PendingChanges(file).all().single())
+    }
+
+    @Test
+    fun droppingAChangeDropsWhatWaitsForIt() {
+        val file = File(folder.root, "pending.json")
+        val pending = PendingChanges(file)
+        val add = Change.Add(Owner.ME, book)
+        val waiting = Change.Edit(Owner.DAD, book, book.copy(copies = 1), waitFor = add.id)
+        val chained = Change.Remove(Owner.DAD, book, waitFor = waiting.id)
+        val unrelated = Change.Edit(Owner.DAD, book, book.copy(note = "x"))
+        pending.addAll(listOf(add, waiting, chained, unrelated))
+        pending.clear(Owner.ME)
+        assertEquals(listOf(unrelated), pending.all())
+        assertEquals(listOf(unrelated), PendingChanges(file).all())
+
+        // written, not dropped: what waited stays and may go
+        pending.addAll(listOf(add, waiting))
+        pending.remove(listOf(add.id))
+        assertEquals(listOf(unrelated, waiting), pending.all())
+    }
+
+    @Test
+    fun whatWaitsForAnUnreadableRecordIsNotReleased() {
+        val file = File(folder.root, "pending.json")
+        file.writeText("""{"changes":[{"type":"teleport","owner":"ME","id":"x"},{"type":"remove","owner":"DAD","id":"y","waitFor":"x","before":{"title":"Kar"}},{"type":"remove","owner":"DAD","id":"z","waitFor":"written","before":{"title":"Kül"}}]}""")
+        assertEquals(listOf("z"), PendingChanges(file).all().map { it.id })
+    }
+
+    @Test
     fun anUnreadablePendingFileIsSetAsideNotLost() {
         val file = File(folder.root, "pending.json")
         file.writeText("{bozuk")
