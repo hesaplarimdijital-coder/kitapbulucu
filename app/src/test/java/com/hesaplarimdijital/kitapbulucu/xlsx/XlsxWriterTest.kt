@@ -95,6 +95,7 @@ class XlsxWriterTest {
         assertEquals("Babam", XlsxWriter.sheetName("Babam", 0))
         assertEquals("Babam Benim", XlsxWriter.sheetName("Babam / Benim", 0))
         assertEquals("Sayfa2", XlsxWriter.sheetName("  ", 1))
+        assertEquals("Kitap  Listesi ", XlsxWriter.sheetName("Kitap  Listesi ", 0)) // Excel allows it, so it stays
         assertEquals(31, XlsxWriter.sheetName("Çok uzun bir sayfa adı ki Excel otuz bir karakterde keser", 0).length)
         val read = XlsxReader.read(XlsxWriter.write(listOf(SheetSpec("Liste [2026]: *yeni*", header, emptyList()))).inputStream())
         assertEquals("Liste 2026 yeni", read.sheets.single().name)

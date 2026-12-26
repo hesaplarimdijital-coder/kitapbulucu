@@ -410,6 +410,21 @@ class LibraryStoreTest {
     }
 
     @Test
+    fun aSheetNameWithStraySpacesIsWrittenAsItIs() {
+        links().set(Owner.DAD, dadUri, "Babam.xlsx")
+        documents.bytes[dadUri] = TestWorkbooks.workbook(
+            TestWorkbooks.row(1, TestWorkbooks.inline("A1", "Kitap Adı") + TestWorkbooks.inline("B1", "Yazar")) + TestWorkbooks.row(2, TestWorkbooks.inline("A2", "Alfa")),
+            sheetName = "Kitap  Listesi ",
+        )
+        val store = store()
+        store.start()
+        store.submit(Change.Add(Owner.DAD, karTanesi))
+        assertNull(store.state(Owner.DAD).writeFailure)
+        assertEquals(listOf(Book("Alfa"), karTanesi), fileBooks())
+        assertEquals("Kitap  Listesi ", XlsxReader.read(documents.bytes.getValue(dadUri).inputStream()).sheets.single().name)
+    }
+
+    @Test
     fun refusesToWriteATextFile() {
         links().set(Owner.DAD, dadUri, "Babam.csv")
         documents.bytes[dadUri] = "Kitap Adı;Yazar;Raf\nSefil Fenerciler;Halit Oruç;A1\n".toByteArray()

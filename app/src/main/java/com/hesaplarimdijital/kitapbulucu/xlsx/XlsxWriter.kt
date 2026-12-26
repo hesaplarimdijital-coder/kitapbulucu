@@ -190,8 +190,12 @@ object XlsxWriter {
         }
     }
 
-    /** Excel allows 31 characters and none of  : \ / ? * [ ]  in a sheet name. */
+    /**
+     * Excel allows 31 characters and none of  : \ / ? * [ ]  in a sheet name. A name Excel takes is
+     * kept as it is, stray spaces too: it came from the user's file and is looked for again.
+     */
     fun sheetName(name: String, index: Int): String {
+        if (name.isNotBlank() && name.length <= 31 && name.none { it in ":\\/?*[]" || it.isISOControl() }) return name
         val cleaned = name.map { if (it in ":\\/?*[]" || it.isISOControl()) ' ' else it }.joinToString("")
             .replace(DOUBLE_SPACES, " ").trim().take(31).trim()
         return cleaned.ifEmpty { "Sayfa${index + 1}" }
