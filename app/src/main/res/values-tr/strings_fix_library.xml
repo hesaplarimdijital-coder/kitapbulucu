@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Kütüphane tablosu: seçilen birden çok kitabı silme -->
+    <string name="action_delete_many">%d kitabı sil…</string>
+    <string name="delete_many_title">%d kitap silinsin mi?</string>
+    <string name="delete_many_text">%1$s %2$s silinir. Yedek alınır; Geri al ile hepsi geri gelir.</string>
+    <string name="delete_many_two">%1$s ve %2$s</string>
+    <string name="delete_many_more">%1$s ve %2$d kitap daha</string>
+    <string name="delete_many_copies">Birden çok kopyası olan kitapların bütün kopyaları silinir.</string>
+    <string name="undo_deleted_many">%d kitap silindi</string>
+    <!-- Tablonun altındaki ipucu (fareyle kullanırken) -->
+    <string name="library_table_hint">Çift tıklama, Enter ya da F2 düzenler; Del seçili kitapları siler. Shift ya da Ctrl ile birden çok kitap seçilir; öteki işlemler sağ tık menüsündedir.</string>
+</resources>
