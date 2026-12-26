@@ -13,7 +13,9 @@ import com.hesaplarimdijital.kitapbulucu.model.Book
 import com.hesaplarimdijital.kitapbulucu.model.Owner
 import com.hesaplarimdijital.kitapbulucu.model.Shelves
 import com.hesaplarimdijital.kitapbulucu.store.AppSettings
+import com.hesaplarimdijital.kitapbulucu.store.BookMove
 import com.hesaplarimdijital.kitapbulucu.store.Change
+import com.hesaplarimdijital.kitapbulucu.store.ChangeApplier
 import com.hesaplarimdijital.kitapbulucu.store.LibraryStore
 import com.hesaplarimdijital.kitapbulucu.store.ShelfPlacement
 import com.hesaplarimdijital.kitapbulucu.ui.shelves.ShelfFormDialog
@@ -54,15 +56,43 @@ class BookActions internal constructor(
         )
     }
 
+    /**
+     * Moves one copy or all of them. The book arrives without a shelf: the two libraries have
+     * different shelves, and the old code would show up as a shelf the other one does not have.
+     */
     fun move(owner: Owner, book: Book) {
         val target = other(owner)
+        val identity = ChangeApplier.identity(book)
+        val there = store.state(target).table?.books.orEmpty().any { ChangeApplier.identity(it) == identity }
+        val arrival = if (there) resources.getString(R.string.move_joins, inList(target)) else resources.getString(R.string.move_unshelved)
+        askMove(owner, book, target, book.copy(shelf = ""), " $arrival")
+    }
+
+    /** Asks before all of [before]'s copies go; with several, whether only one of them should. */
+    private fun askMove(fromOwner: Owner, before: Book, toOwner: Owner, after: Book, more: String = "", onMoved: () -> Unit = {}) {
+        val several = before.copies > 1
+        val text = if (several) resources.getString(R.string.move_copies_text, inList(fromOwner), before.copies, to(toOwner))
+        else resources.getString(R.string.move_text, to(toOwner), from(fromOwner))
+        val actions = ArrayList<DialogAction>()
+        if (several) {
+            actions.add(
+                DialogAction(resources.getString(R.string.move_one_copy, before.copies - 1), primary = true) {
+                    moveNow(fromOwner, before, toOwner, after.copy(copies = 1), stay = before.copies - 1)
+                    onMoved()
+                },
+            )
+        }
+        actions.add(
+            DialogAction(if (several) resources.getString(R.string.move_all, before.copies) else resources.getString(R.string.move_confirm), primary = !several) {
+                moveNow(fromOwner, before, toOwner, after)
+                onMoved()
+            },
+        )
+        actions.add(DialogAction(resources.getString(R.string.action_cancel)) {})
         question = Question(
-            resources.getString(R.string.move_title, book.title),
-            resources.getString(R.string.move_text, to(target), from(owner)) + otherWarning(owner, target),
-            listOf(
-                DialogAction(resources.getString(R.string.move_confirm), primary = true) { moveNow(owner, book, target, book) },
-                DialogAction(resources.getString(R.string.action_cancel)) {},
-            ),
+            resources.getString(R.string.move_title, after.title),
+            text + more + leftBehind(fromOwner, before, toOwner, onlyIfAll = several) + otherWarning(fromOwner, toOwner),
+            actions,
         )
     }
 
@@ -70,28 +100,38 @@ class BookActions internal constructor(
 
     /**
      * Saves an edit made on the form. Same list: one Edit. Another list: the new values go to
-     * the other file first, then the old row leaves (a move). The other person's list asks first.
+     * the other file first, then the old row leaves (a move). A row of several copies whose count
+     * was left alone asks whether one or all of them go; a lowered count is how many go, and the
+     * rest stay as the old row. The other person's list asks first.
      */
     fun saveEdit(fromOwner: Owner, before: Book, toOwner: Owner, after: Book, onSaved: () -> Unit) {
+        val moving = fromOwner != toOwner
+        if (moving && before.copies > 1 && after.copies == before.copies) {
+            askMove(fromOwner, before, toOwner, after, onMoved = onSaved)
+            return
+        }
+        val stay = if (moving) (before.copies - after.copies).coerceAtLeast(0) else 0
         val apply = {
-            if (fromOwner == toOwner) {
+            if (!moving) {
                 store.submit(Change.Edit(fromOwner, before, after), resources.getString(R.string.undo_edited, after.title))
             } else {
-                moveNow(fromOwner, before, toOwner, after)
+                moveNow(fromOwner, before, toOwner, after, stay)
             }
             onSaved()
         }
         val me = settings?.me
         val touchesOther = me != null && (fromOwner != me || toOwner != me)
-        if (!touchesOther) {
+        val left = if (moving && stay == 0) leftBehind(fromOwner, before, toOwner).trim() else ""
+        if (!touchesOther && left.isEmpty()) {
             apply()
             return
         }
         val other = if (fromOwner != me) fromOwner else toOwner
+        val warning = if (touchesOther) resources.getString(R.string.other_list_warning, LibraryTexts.listName(resources, other)) else ""
         question = Question(
             after.title,
-            resources.getString(R.string.other_list_warning, LibraryTexts.listName(resources, other)),
-            listOf(DialogAction(resources.getString(R.string.add_confirm), primary = true) { apply() }, DialogAction(resources.getString(R.string.action_cancel)) {}),
+            listOf(left, warning).filter { it.isNotEmpty() }.joinToString("\n\n"),
+            listOf(DialogAction(resources.getString(if (moving) R.string.move_confirm else R.string.add_confirm), primary = true) { apply() }, DialogAction(resources.getString(R.string.action_cancel)) {}),
         )
     }
 
@@ -216,9 +256,29 @@ class BookActions internal constructor(
         store.submit(Change.Remove(owner, book), resources.getString(R.string.undo_deleted, book.title))
     }
 
-    private fun moveNow(fromOwner: Owner, before: Book, toOwner: Owner, after: Book) {
-        val add = Change.Add(toOwner, after)
-        store.submitAll(listOf(add, Change.Remove(fromOwner, before, waitFor = add.id)), resources.getString(R.string.undo_moved, after.title))
+    /** [after] goes to the other list; [stay] copies of the old row stay where they are. */
+    private fun moveNow(fromOwner: Owner, before: Book, toOwner: Owner, after: Book, stay: Int = 0) {
+        val label = when {
+            stay == 0 -> resources.getString(R.string.undo_moved, after.title)
+            after.copies == 1 -> resources.getString(R.string.undo_moved_one, after.title)
+            else -> resources.getString(R.string.undo_moved_some, after.title, after.copies)
+        }
+        store.submitAll(BookMove.changes(fromOwner, before, toOwner, after.copy(extra = fitExtra(fromOwner, before, toOwner).extra), stay), label)
+    }
+
+    private fun fitExtra(fromOwner: Owner, book: Book, toOwner: Owner): BookMove.Fitted =
+        BookMove.fitExtra(book.extra, store.state(fromOwner).table?.extraHeaders.orEmpty(), store.state(toOwner).table?.extraHeaders.orEmpty())
+
+    /** A sentence about filled cells the new file has no column for (with a space before it), or "". */
+    private fun leftBehind(fromOwner: Owner, book: Book, toOwner: Owner, onlyIfAll: Boolean = false): String {
+        val left = fitExtra(fromOwner, book, toOwner).left
+        if (left.isEmpty()) return ""
+        val names = left.joinToString(", ") { "“" + it.ifBlank { resources.getString(R.string.move_unnamed_column) } + "”" }
+        val sentence = when {
+            onlyIfAll -> if (left.size == 1) R.string.move_all_leaves_column else R.string.move_all_leaves_columns
+            else -> if (left.size == 1) R.string.move_leaves_column else R.string.move_leaves_columns
+        }
+        return " " + resources.getString(sentence, names)
     }
 
     private fun otherWarning(vararg owners: Owner): String {
@@ -228,6 +288,7 @@ class BookActions internal constructor(
     }
 
     private fun from(owner: Owner) = resources.getString(if (owner == Owner.DAD) R.string.from_dad else R.string.from_me)
+    private fun inList(owner: Owner) = resources.getString(if (owner == Owner.DAD) R.string.list_in_dad else R.string.list_in_me)
     private fun to(owner: Owner) = resources.getString(if (owner == Owner.DAD) R.string.list_to_dad else R.string.list_to_me)
     private fun other(owner: Owner) = if (owner == Owner.DAD) Owner.ME else Owner.DAD
 

@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Moving a book with several copies to the other list: one copy or all of them -->
+    <string name="move_copies_text">There are %2$d copies of this book %1$s. What you move goes %3$s; it is written to the new file first, so no copy is ever lost.</string>
+    <string name="move_one_copy">Move one copy (%1$d left)</string>
+    <string name="move_all">Move all %1$d copies</string>
+    <string name="move_unshelved">It arrives there without a shelf; you can put it on one later.</string>
+    <string name="move_joins">This book is already %1$s: its count goes up, its shelf and other details stay as they are.</string>
+    <string name="move_leaves_column">The new list has no %1$s column; what is written there does not go along.</string>
+    <string name="move_leaves_columns">The new list has no %1$s columns; what is written there does not go along.</string>
+    <string name="move_all_leaves_column">The new list has no %1$s column; if you move them all, what is written there does not go along.</string>
+    <string name="move_all_leaves_columns">The new list has no %1$s columns; if you move them all, what is written there does not go along.</string>
+    <string name="move_unnamed_column">untitled</string>
+    <string name="undo_moved_one">One copy of “%1$s” moved</string>
+    <string name="undo_moved_some">%2$d copies of “%1$s” moved</string>
+</resources>
