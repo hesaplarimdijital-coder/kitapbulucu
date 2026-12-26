@@ -209,7 +209,11 @@ object XlsxWriter {
 }
 
 object XmlText {
-    /** Escapes `& < > "` and drops the control characters XML 1.0 cannot carry (tab, LF and CR stay). */
+    /**
+     * Escapes `& < > "` and drops the control characters XML 1.0 cannot carry (tab, LF and CR stay;
+     * CR as a reference, since a parser reads a bare one as LF). Text that looks like Excel's own
+     * `_x000D_` escape gets its underscore escaped, so Excel and [unescapeExcel] give it back as it was.
+     */
     fun escape(text: String): String {
         val sb = StringBuilder(text.length + 8)
         var i = 0
@@ -220,7 +224,9 @@ object XmlText {
                 ch == '<' -> sb.append("&lt;")
                 ch == '>' -> sb.append("&gt;")
                 ch == '"' -> sb.append("&quot;")
-                ch == '\t' || ch == '\n' || ch == '\r' -> sb.append(ch)
+                ch == '\r' -> sb.append("&#13;")
+                ch == '\t' || ch == '\n' -> sb.append(ch)
+                ch == '_' && EXCEL_ESCAPE.matchesAt(text, i) -> sb.append("_x005F_")
                 ch < ' ' || ch == '￾' || ch == '￿' -> Unit
                 Character.isHighSurrogate(ch) -> {
                     if (i + 1 < text.length && Character.isLowSurrogate(text[i + 1])) {
@@ -235,4 +241,22 @@ object XmlText {
         }
         return sb.toString()
     }
+
+    /**
+     * Excel writes characters XML cannot carry as `_xHHHH_` ("Bir_x000D_" is a line end typed in a
+     * cell). They become the characters again; control characters, which mean nothing in a cell, go.
+     */
+    fun unescapeExcel(text: String): String {
+        if ("_x" !in text) return text
+        return EXCEL_ESCAPE.replace(text) { match ->
+            val ch = match.groupValues[1].toInt(16).toChar()
+            when {
+                ch.isSurrogate() || ch == '\uFFFE' || ch == '\uFFFF' -> match.value
+                ch < ' ' && ch != '\t' && ch != '\n' && ch != '\r' -> ""
+                else -> ch.toString()
+            }
+        }
+    }
+
+    private val EXCEL_ESCAPE = Regex("_x([0-9A-Fa-f]{4})_")
 }

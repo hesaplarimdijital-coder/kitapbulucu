@@ -93,7 +93,7 @@ object XlsxReader {
         var date1904 = false
         forEachStartTag(parser) { name ->
             when (name) {
-                "sheet" -> sheets.add(SheetRef(parser.attr("name") ?: "Sayfa${sheets.size + 1}", parser.attr("id")))
+                "sheet" -> sheets.add(SheetRef(parser.attr("name")?.let(XmlText::unescapeExcel) ?: "Sayfa${sheets.size + 1}", parser.attr("id")))
                 "workbookPr" -> date1904 = parser.attr("date1904").let { it == "1" || it == "true" }
             }
         }
@@ -163,7 +163,7 @@ object XlsxReader {
                 XmlPullParser.TEXT -> if (inText) text.append(parser.text)
                 XmlPullParser.END_TAG -> when (parser.name) {
                     "t" -> inText = false
-                    "si" -> { strings.add(text.toString()); inItem = false }
+                    "si" -> { strings.add(XmlText.unescapeExcel(text.toString())); inItem = false }
                 }
             }
             event = parser.next()
@@ -232,7 +232,7 @@ object XlsxReader {
     private fun cellText(type: String?, raw: String, shared: List<String>, dateFormat: String?, date1904: Boolean): String =
         when (type) {
             "s" -> shared.getOrNull(raw.trim().toIntOrNull() ?: -1).orEmpty()
-            "inlineStr", "str" -> raw
+            "inlineStr", "str" -> XmlText.unescapeExcel(raw)
             "b" -> if (raw.trim() == "1") "DOĞRU" else "YANLIŞ"
             "e" -> ""
             "d" -> raw.trim() // ISO 8601 as stored; rare in practice

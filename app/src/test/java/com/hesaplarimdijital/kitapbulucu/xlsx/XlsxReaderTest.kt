@@ -157,6 +157,15 @@ class XlsxReaderTest {
     }
 
     @Test
+    fun excelsEscapedCharactersAreReadAsCharacters() {
+        val sheet = TestWorkbooks.workbook(
+            TestWorkbooks.row(1, TestWorkbooks.inline("A1", "Bir_x000D_\nİki") + TestWorkbooks.shared("B1", 0) + TestWorkbooks.inline("C1", "a_x0002_b") + TestWorkbooks.inline("D1", "_x005F_x000D_")),
+            sharedStrings = listOf("Üç_x000D_"),
+        )
+        assertEquals(listOf(listOf("Bir\r\nİki", "Üç\r", "ab", "_x000D_")), XlsxReader.read(sheet.inputStream()).sheets.single().rows)
+    }
+
+    @Test
     fun aCutOffWorkbookIsReportedAsDamaged() {
         assertReason(SpreadsheetException.Reason.DAMAGED) { read("bozuk.xlsx") }
         val whole = TestWorkbooks.fixture("ornek-libreoffice.xlsx")
