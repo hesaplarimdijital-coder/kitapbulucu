@@ -4,6 +4,7 @@ import com.hesaplarimdijital.kitapbulucu.model.Owner
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
+import java.io.IOException
 
 /**
  * Changes not yet written to their file, kept on disk so that nothing is lost when the app is
@@ -86,7 +87,19 @@ class PendingChanges(private val file: File) {
         }
     }
 
+    /**
+     * Writes the file. On a full device the changes stay in memory and are written to their Excel file as
+     * usual; the older pending file stays as it was.
+     */
     private fun save() {
+        try {
+            write()
+        } catch (e: IOException) {
+            // nothing more to do here: see above
+        }
+    }
+
+    private fun write() {
         file.parentFile?.mkdirs()
         if (changes.isEmpty()) {
             file.delete()

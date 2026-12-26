@@ -564,7 +564,13 @@ class LibraryStore(
         if (!quietPass || before.table == null) update(before.copy(status = LoadStatus.LOADING, displayName = before.displayName ?: link.displayName))
         val knownHash = hashes[owner]
         val hadRows = hadRows(owner)
-        val outcome = withContext(io) { fetch(owner, link, knownHash, hadRows) }
+        val outcome = withContext(io) {
+            try {
+                fetch(owner, link, knownHash, hadRows)
+            } catch (e: RuntimeException) {
+                Fetched.Failed(LoadFailure.IO)
+            }
+        }
         val now = clock()
         when (outcome) {
             is Fetched.Failed -> update(state(owner).copy(status = LoadStatus.FAILED, failure = outcome.failure))
@@ -647,7 +653,14 @@ class LibraryStore(
         return Fetched.Changed(bytes, hash, info, parse(owner, bytes, info?.displayName ?: link.displayName))
     }
 
-    private fun parse(owner: Owner, bytes: ByteArray, displayName: String?): Parsed {
+    /** Whatever a file holds, reading it ends in a result: an error nobody foresaw would close the app at every start. */
+    private fun parse(owner: Owner, bytes: ByteArray, displayName: String?): Parsed = try {
+        parseWorkbook(owner, bytes, displayName)
+    } catch (e: RuntimeException) {
+        Parsed.Failed(LoadFailure.DAMAGED)
+    }
+
+    private fun parseWorkbook(owner: Owner, bytes: ByteArray, displayName: String?): Parsed {
         val workbook = try {
             SpreadsheetReader.read(bytes, displayName)
         } catch (e: SpreadsheetException) {
@@ -735,7 +748,13 @@ class LibraryStore(
         update(before.copy(status = LoadStatus.LOADING, displayName = before.displayName ?: link.displayName, pendingChanges = changes.size))
         val now = clock()
         val hadRows = hadRows(owner)
-        val outcome = withContext(io) { commit(owner, link, changes, now, hadRows) }
+        val outcome = withContext(io) {
+            try {
+                commit(owner, link, changes, now, hadRows)
+            } catch (e: RuntimeException) {
+                Written.Failed(WriteFailure.CANNOT_WRITE)
+            }
+        }
         when (outcome) {
             is Written.Failed -> {
                 val current = state(owner)

@@ -225,15 +225,15 @@ class StoreSafetyTest {
 
     // ------------------------------------------------------------------ unexpected errors
 
-    @Ignore("fix-store stage B: S-8")
     @Test
     fun anUnexpectedErrorIsAFailedReadNotACrash() {
         val store = started(workbook(alfa))
         docs.crash = IllegalStateException("provider")
         store.refresh()
-        store.submit(Change.Add(Owner.DAD, gama))
-        assertEquals(emptyList<Throwable>(), escaped)
         assertEquals(LoadStatus.FAILED, store.state(Owner.DAD).status)
+        store.submit(Change.Add(Owner.DAD, gama))
+        assertNotNull(store.state(Owner.DAD).writeFailure)
+        assertEquals(emptyList<Throwable>(), escaped)
         docs.crash = null
         store.refresh()
         assertEquals(LoadStatus.READY, store.state(Owner.DAD).status)

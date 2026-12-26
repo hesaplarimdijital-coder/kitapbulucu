@@ -106,6 +106,15 @@ class PendingAndBackupsTest {
     }
 
     @Test
+    fun aFullDeviceKeepsTheChangesInMemory() {
+        val file = File(folder.root, "pending.json")
+        File(folder.root, "pending.json.tmp").mkdirs() // the file cannot be written
+        val pending = PendingChanges(file)
+        pending.add(Change.Add(Owner.ME, book))
+        assertEquals(1, pending.all().size)
+    }
+
+    @Test
     fun anUnreadablePendingFileIsSetAsideNotLost() {
         val file = File(folder.root, "pending.json")
         file.writeText("{bozuk")
