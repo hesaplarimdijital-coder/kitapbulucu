@@ -124,7 +124,6 @@ class StoreSafetyTest {
 
     // ------------------------------------------------------------------ columns without a name
 
-    @Ignore("fix-store stage B: S-2")
     @Test
     fun anUnnamedColumnMayLoseItsLastText() {
         val store = started(rawSheet(listOf("Kitap Adı", "Yazar", "", "Dil"), listOf("Alfa", "Bir", "ödünç", "tr"), listOf("Beta", "İki", "", "en")))

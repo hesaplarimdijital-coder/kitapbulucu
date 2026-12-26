@@ -795,16 +795,17 @@ class LibraryStore(
         val wished = ChangeApplier.apply(found.table, landing.filter { it.list == BookList.WISHES }, BookList.WISHES)
         val wishes = if (found.blocked == null) Wishes.asRead(wished.table) else found.table
         val wishSheet = if (found.blocked == null) Wishes.toSheetSpec(wishes, found.sheet?.name ?: Wishes.SHEET_NAME) else null
+        val table = withoutEmptyColumns(applied.table)
         // 3. the new workbook, checked by reading it back before anything is touched
         val sheets = parsed.workbook.sheets.mapNotNull { sheet ->
             when {
-                sheet.name == parsed.sheetName -> applied.table.toSheetSpec(sheet.name)
+                sheet.name == parsed.sheetName -> table.toSheetSpec(sheet.name)
                 sheet === found.sheet && found.blocked == null -> wishSheet // an emptied list leaves the file
                 else -> SheetSpec.plain(sheet.name, sheet.rows)
             }
         } + listOfNotNull(wishSheet.takeIf { found.sheet == null })
         val bytes = XlsxWriter.write(sheets)
-        val expected = Expected(parsed.sheetName, applied.table, wishes, carriedWishes = found.sheet.takeIf { found.blocked != null })
+        val expected = Expected(parsed.sheetName, table, wishes, carriedWishes = found.sheet.takeIf { found.blocked != null })
         if (!readsBackAs(bytes, expected)) return Written.Failed(WriteFailure.VERIFY)
         val otherSheets = parsed.workbook.sheets.filter { it.name != parsed.sheetName && !Wishes.isSheetName(it.name) && !it.isEmpty }.map { it.name }
         // 4. the old bytes are kept; a write retried on every refresh (timer, focus) keeps one copy, not ten
@@ -831,7 +832,7 @@ class LibraryStore(
             return Written.Failed(WriteFailure.READ_BACK)
         }
         // what the document holds is what the next read compares with, so the app's own write is never "updated"
-        return Written.Ok(readBack, readBackHash, parsed, info, applied.table, wishes, landing, applied.surprises + wished.surprises, otherSheets)
+        return Written.Ok(readBack, readBackHash, parsed, info, table, wishes, landing, applied.surprises + wished.surprises, otherSheets)
     }
 
     /**
@@ -929,6 +930,13 @@ class LibraryStore(
             isbn = TurkishText.squeeze(book.isbn),
             note = TurkishText.squeeze(book.note),
         )
+
+        /** [table] without the unnamed columns that hold nothing any more: a read does not see them, so the check would not either. */
+        private fun withoutEmptyColumns(table: BookTable): BookTable {
+            val kept = table.extraHeaders.indices.filter { i -> table.extraHeaders[i].isNotBlank() || table.books.any { it.extra.getOrNull(i).orEmpty().isNotBlank() } }
+            if (kept.size == table.extraHeaders.size) return table
+            return BookTable(table.books.map { book -> book.copy(extra = kept.map { book.extra.getOrNull(it).orEmpty() }) }, kept.map { table.extraHeaders[it] })
+        }
 
         private fun sameRows(a: BookTable?, b: BookTable): Boolean = a != null && a.books == b.books && a.extraHeaders == b.extraHeaders
 
