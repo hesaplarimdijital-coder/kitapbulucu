@@ -1,11 +1,33 @@
 # Kitap Bulucu
 
-İki kütüphanenin (MKE, Barış) kitaplarını Google Drive'daki iki Excel dosyasında tutan ve "bu kitap var mı, kimde, hangi rafta" sorusunu yanıtlayan Android uygulaması.
+İki kütüphanenin (MKE, Barış) kitaplarını Google Drive'daki iki Excel dosyasında tutan ve "bu kitap var mı, kimde, hangi rafta" sorusunu yanıtlayan Android uygulaması. Telefonda, tablette ve Samsung DeX'te çalışır.
 
-- İnternet izni yok; hesap, reklam, analitik yok. Dosyaları buluta Google Drive uygulaması taşır.
-- Asıl kaynak Drive'daki `Babam.xlsx` (uygulamada MKE) ve `Benim.xlsx` (uygulamada Barış); dosya adları değişmez. Herkes kendi dosyasına yazar, ikisini de okur.
-- Her yazmadan önce dosya yeniden okunur ve yedeği alınır (son 10 yedek saklanır).
-- Tablet (Samsung DeX, klavye ve fare) ve telefon için tasarlandı.
+<p align="center">
+  <img src="app/src/test/screenshots/phone-light-search-results.png" width="24%" alt="Telefonda arama: kitap kimde, hangi rafta">
+  <img src="app/src/test/screenshots/phone-dark-library-sheet.png" width="24%" alt="Kitap ayrıntısı ve işlemler">
+  <img src="app/src/test/screenshots/phone-light-shelves-list.png" width="24%" alt="Raflar">
+  <img src="app/src/test/screenshots/phone-light-merge.png" width="24%" alt="Başka bir Excel dosyasını birleştirme">
+</p>
+<p align="center">
+  <img src="app/src/test/screenshots/dex-dark-search-open.png" width="98%" alt="DeX'te klavyeyle arama">
+</p>
+
+<sub>Ekran görüntüleri otomatik testlerden gelir; kitap adları uydurmadır.</sub>
+
+<details>
+<summary>English summary</summary>
+
+Kitap Bulucu ("Book Finder") is an Android app for a family library kept in two Excel files on Google Drive. It answers one question: do we own this book, who has it, and on which shelf? It runs on phones, tablets and Samsung DeX with touch, keyboard and mouse. It has no internet permission, no account, no ads and no analytics; the spreadsheets stay the source of truth, and every write is preceded by a re-read and a backup. The interface is built on [desktop-kit](https://github.com/hesaplarimdijital-coder/desktop-kit).
+
+</details>
+
+## Öne çıkanlar
+
+- **Gizlilik:** internet izni yok; hesap, reklam, analitik yok. Dosyaları buluta Google Drive uygulaması taşır.
+- **Asıl kaynak Excel:** Drive'daki `Babam.xlsx` (uygulamada MKE) ve `Benim.xlsx` (uygulamada Barış); dosya adları değişmez. Herkes kendi dosyasına yazar, ikisini de okur.
+- **Güvenli yazma:** her yazmadan önce dosya yeniden okunur ve yedeği alınır (son 10 yedek saklanır). Yazılamayan değişiklik kaybolmaz, bekleyenlerde durur.
+- **Türkçe arama:** Türkçe harflere, şapkaya ve küçük yazım hatalarına dayanıklı; sözcük sırası önemsiz. Hedef: 10.000 kitapta tuş başına 50 ms'nin altı.
+- **İki düzen, tek uygulama:** tablette ve DeX'te klavye, fare ve sağ tıkla; telefonda tek elle.
 
 ## Kurulum
 
@@ -44,9 +66,16 @@ Yeni sürüm aynı yoldan kurulur; ayarlar, dosya bağlantıları ve yedekler ka
 
 Sütunlar: Kitap Adı, Yazar, Raf, Adet, İmzalı, Yayınevi, Yıl, ISBN, Not. Sütunlar adlarından bulunur; sırası ve fazladan sütunlar sorun değildir, tanınmayan sütunlar silinmez. `.xlsx` ve `.csv` okunur; eski `.xls` dosyasını Excel'de ".xlsx olarak kaydet" deyip yeniden seçin.
 
+## Nasıl geliştirildi
+
+- İş hikâyelere bölündü (şu an 51). Her hikâyenin kabul kriterleri ve durumu [docs/BACKLOG.md](docs/BACKLOG.md) içinde izlenir.
+- 340'tan fazla otomatik test (arama ve Excel okuyucu için kapsamlı) ve 85 referans ekran görüntüsü. Derleme, testler ve ekran görüntüleri her gönderimde GitHub Actions'ta çalışır.
+- Ürün tanımı, kararlar ve kabul testleri depo sahibine aittir; kod yapay zekâ kodlama ajanlarıyla (Claude Code) yazıldı. Çalışma kuralları [CLAUDE.md](CLAUDE.md) içinde.
+- Sürüm notları: [CHANGELOG.md](CHANGELOG.md).
+
 ## Geliştirme
 
-- Kotlin 2.1.0, AGP 8.7.3, Gradle 8.11.1, JDK 17, minSdk 26, targetSdk 35, Compose BOM 2024.12.01.
+- Kotlin 2.4.20, AGP 9.4.1, Gradle 9.8.2, JDK 17, minSdk 34 (Android 14), compileSdk 37, targetSdk 36, Compose BOM 2026.09.00.
 - Arayüz kiti: [desktop-kit](https://github.com/hesaplarimdijital-coder/desktop-kit) (JitPack).
 - Excel okuyucu ve yazıcı uygulamanın kendi kodu (`java.util.zip` + `XmlPullParser`); Apache POI kullanılmaz.
 - Derleme, testler ve ekran görüntüleri GitHub Actions'ta. APK `ci/apk`, ekran görüntüleri `ci/screenshots` dalında.
