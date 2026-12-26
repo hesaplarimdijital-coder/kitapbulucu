@@ -7,6 +7,7 @@ import java.io.ByteArrayOutputStream
 import java.io.IOException
 import java.io.InputStream
 import java.math.BigDecimal
+import java.math.MathContext
 import java.util.SortedMap
 import java.util.TreeMap
 import java.util.zip.ZipInputStream
@@ -250,7 +251,9 @@ object XlsxReader {
             val serial = number.toDouble()
             if (DateFormats.isDateSerial(serial, date1904)) return DateFormats.serialToText(serial, date1904, dateFormat)
         }
-        return number.stripTrailingZeros().toPlainString()
+        // Excel stores 3.4 as 3.3999999999999999 and shows 15 digits; whole numbers (ISBN) keep them all
+        val shown = if (number.scale() > 0) number.round(MathContext(15)) else number
+        return shown.stripTrailingZeros().toPlainString()
     }
 
     // ------------------------------------------------------------------ parser helpers

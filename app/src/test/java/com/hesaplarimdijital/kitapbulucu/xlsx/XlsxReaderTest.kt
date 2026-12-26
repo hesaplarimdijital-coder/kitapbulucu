@@ -115,6 +115,13 @@ class XlsxReaderTest {
     }
 
     @Test
+    fun fractionsReadAsExcelShowsThem() {
+        val values = listOf("3.3999999999999999", "1.1000000000000001", "0.10000000000000001", "-2.2999999999999998", "9.7897507185329998E+12", "12.75")
+        val cells = values.mapIndexed { i, value -> TestWorkbooks.number(CellReferences.columnName(i) + "1", value) }.joinToString("")
+        assertEquals(listOf(listOf("3.4", "1.1", "0.1", "-2.3", "9789750718533", "12.75")), XlsxReader.read(TestWorkbooks.workbook(TestWorkbooks.row(1, cells)).inputStream()).sheets.single().rows)
+    }
+
+    @Test
     fun dateStyledNumbersBecomeTurkishText() {
         fun cell(value: String, format: String): String {
             val sheet = TestWorkbooks.workbook(TestWorkbooks.row(1, TestWorkbooks.number("A1", value, style = 1)), stylesXml = TestWorkbooks.styles(format))
