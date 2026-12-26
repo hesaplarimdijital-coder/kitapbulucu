@@ -1,5 +1,7 @@
 package com.hesaplarimdijital.kitapbulucu.ui.shelves
 
+import android.content.res.Resources
+import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
@@ -12,9 +14,11 @@ import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -25,6 +29,7 @@ import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -92,6 +97,8 @@ import desktopkit.components.verticalScrollbar
 import androidx.compose.foundation.lazy.rememberLazyListState
 import desktopkit.components.DeskButton
 import desktopkit.components.DeskIcons
+import desktopkit.components.MenuEntry
+import desktopkit.input.ContextMenuArea
 import desktopkit.components.SegmentedChoice
 import desktopkit.components.collectState
 import desktopkit.components.deskClickable
@@ -114,15 +121,26 @@ import desktopkit.components.rememberListAppear
 import desktopkit.components.listAppear
 import desktopkit.components.animatedStateBackground
 import desktopkit.components.ListAppear
+import java.util.UUID
 
-/** Where the Shelves screen should open: a list and, optionally, one shelf. */
-data class ShelfTarget(val owner: Owner, val shelf: String?)
+/**
+ * Where the Shelves screen should open: a list and, optionally, one shelf. Each instance is one
+ * request: the screen follows an [id] once, so it has to differ even after the process was killed.
+ */
+data class ShelfTarget(val owner: Owner, val shelf: String?, val id: String = UUID.randomUUID().toString())
 
-/** How many search results the add-books panel lists on DeX; "put all" still takes every result. */
-private const val SHOWN_HITS = 6
+/** The add-books results on DeX and tablet scroll inside this height, so the shelf stays in view under them. */
+private val RESULTS_HEIGHT = 300.dp
 
-/** How many results the phone's full-height add-books panel lists. */
-private const val PHONE_HITS = 50
+/**
+ * What an open shelf's table keeps of a short window while books are being added: its header and
+ * two rows, and by touch the "Seç" button above them too.
+ */
+private val TABLE_KEPT = 150.dp
+private val TABLE_KEPT_TOUCH = 210.dp
+
+/** The least the add-books panel gets there: the field, "put all" and two results. */
+private val PANEL_LEAST = 250.dp
 
 /**
  * Shelves of one list (S-21, S-33): the shelves created on this device and the shelves the books
@@ -148,9 +166,21 @@ fun ShelvesScreen(
     val resources = LocalContext.current.resources
     val colors = DeskTheme.colors
     val dimens = DeskTheme.dimens
-    var owner by rememberSaveable(target) { mutableStateOf(target?.owner ?: settings?.me ?: Owner.DAD) }
-    var openShelf by rememberSaveable(target) { mutableStateOf(target?.shelf) }
-    var adding by rememberSaveable(target) { mutableStateOf(initialAddQuery != null) }
+    var owner by rememberSaveable { mutableStateOf(target?.owner ?: settings?.me ?: Owner.DAD) }
+    var openShelf by rememberSaveable { mutableStateOf(target?.shelf) }
+    var adding by rememberSaveable { mutableStateOf(initialAddQuery != null) }
+    // the request already followed; the one the screen starts with is followed by the values above
+    var followed by rememberSaveable { mutableStateOf(target?.id.orEmpty()) }
+    // The tab's saved state comes back when the screen is entered again and wins over initial
+    // values, so a new request ("Raftaki diğer kitaplar") is applied here, once.
+    LaunchedEffect(target?.id) {
+        if (target != null && target.id != followed) {
+            owner = target.owner
+            openShelf = target.shelf
+            adding = false
+            followed = target.id
+        }
+    }
     var creating by remember { mutableStateOf(false) }
     var renaming by remember { mutableStateOf<ShelfGroup?>(null) }
     var deleting by remember { mutableStateOf<ShelfGroup?>(null) }
@@ -184,8 +214,14 @@ fun ShelvesScreen(
             onDelete = { deleting = it },
         )
     } else {
+        // Back first ends adding books, then closes the shelf; only from the list it leaves the
+        // screen. Registered before the shelf's content, so what is open in there goes first.
+        BackHandler(enabled = openShelf != null) { if (adding) adding = false else openShelf = null }
+        // one scroll position per list, held here so that it outlives an open shelf
+        val dadShelves = rememberLazyListState()
+        val myShelves = rememberLazyListState()
         Column(Modifier.fillMaxSize()) {
-            PageHeader(title, subtitle = stringResource(R.string.fill_left, Shelves.unshelvedCount(books)))
+            PageHeader(title, subtitle = unshelvedSubtitle(Shelves.unshelvedCount(books)))
             Row(Modifier.fillMaxWidth().padding(horizontal = dimens.pagePadding).padding(bottom = dimens.gapS), verticalAlignment = Alignment.CenterVertically) {
                 SegmentedChoice(Owner.entries.map { it to LibraryTexts.ownerLabel(resources, it) }, owner, {
                     owner = it
@@ -237,35 +273,48 @@ fun ShelvesScreen(
                                     primary = !adding,
                                 )
                                 DeskButton(stringResource(R.string.shelves_rename), { renaming = group })
-                                if (group.canDelete) DeskButton(stringResource(R.string.shelves_delete), { deleting = group }, icon = DeskIcons.Delete)
-                            }
-                            AnimatedVisibility(
-                                adding,
-                                enter = fadeIn(tween(200)) + expandVertically(tween(200)),
-                                exit = fadeOut(tween(120)) + shrinkVertically(tween(120)),
-                            ) {
-                                AddBooksPanel(
-                                    store, actions, owner, group.shelf, initialAddQuery.orEmpty(),
-                                    onClose = { adding = false },
-                                    modifier = Modifier.padding(horizontal = dimens.pagePadding).padding(top = dimens.gapM).widthIn(max = 760.dp).fillMaxWidth(),
-                                )
-                            }
-                            if (!adding && group.books.isEmpty()) {
-                                Text(
-                                    stringResource(R.string.shelves_open_empty),
-                                    style = DeskTheme.type.body,
-                                    color = colors.textSecondary,
-                                    modifier = Modifier.padding(horizontal = dimens.pagePadding, vertical = dimens.gapM),
-                                )
+                                // with books on the shelf the tap says why it cannot be deleted
+                                if (group.canDelete || group.books.isNotEmpty()) {
+                                    DeskButton(stringResource(R.string.shelves_delete), { deleting = group }, icon = DeskIcons.Delete)
+                                }
                             }
                         }
                         val rows = remember(group.books, owner) { group.books.map { LibraryRow(owner, it.index, it.value) } }
-                        if (rows.isNotEmpty()) {
-                            Spacer(Modifier.height(dimens.gapS))
-                            BookTable(rows, actions, onShelf = null, modifier = Modifier.weight(1f))
+                        // the add-books panel and the shelf's table share what is left under the buttons
+                        BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
+                            val kept = if (DeskTheme.inputMode == InputMode.Pointer) TABLE_KEPT else TABLE_KEPT_TOUCH
+                            val panelHeight = if (rows.isEmpty()) maxHeight else (maxHeight - kept).coerceAtLeast(PANEL_LEAST)
+                            Column(Modifier.fillMaxSize()) {
+                                if (!group.isUnshelved) {
+                                    AnimatedVisibility(
+                                        adding,
+                                        enter = fadeIn(tween(200)) + expandVertically(tween(200)),
+                                        exit = fadeOut(tween(120)) + shrinkVertically(tween(120)),
+                                    ) {
+                                        AddBooksPanel(
+                                            store, actions, owner, group.shelf, initialAddQuery.orEmpty(),
+                                            onClose = { adding = false },
+                                            modifier = Modifier.heightIn(max = panelHeight).padding(horizontal = dimens.pagePadding).padding(top = dimens.gapM)
+                                                .widthIn(max = 760.dp).fillMaxWidth(),
+                                        )
+                                    }
+                                    if (!adding && group.books.isEmpty()) {
+                                        Text(
+                                            stringResource(R.string.shelves_open_empty),
+                                            style = DeskTheme.type.body,
+                                            color = colors.textSecondary,
+                                            modifier = Modifier.padding(horizontal = dimens.pagePadding, vertical = dimens.gapM),
+                                        )
+                                    }
+                                }
+                                if (rows.isNotEmpty()) {
+                                    Spacer(Modifier.height(dimens.gapS))
+                                    BookTable(rows, actions, onShelf = null, modifier = Modifier.weight(1f))
+                                }
+                            }
                         }
                     } else {
-                        val shelfList = rememberLazyListState()
+                        val shelfList = if (owner == Owner.DAD) dadShelves else myShelves
                         // with a mouse a thin scrollbar shows where the list is
                         LazyColumn(Modifier.fillMaxSize().verticalScrollbar(shelfList), state = shelfList) {
                             if (codes.isEmpty()) {
@@ -279,9 +328,16 @@ fun ShelvesScreen(
                                 }
                             }
                             items(groups, key = { "shelf:" + it.shelf }) { group ->
-                                ShelfRow(group, Modifier.animateItem().padding(horizontal = dimens.pagePadding).widthIn(max = 760.dp).fillMaxWidth()) {
+                                val open = {
                                     openShelf = group.shelf
                                     adding = false
+                                }
+                                // a right click (or a long press) acts on a shelf without opening it
+                                ContextMenuArea(
+                                    entries = { shelfMenu(resources, group, open, { renaming = group }, { deleting = group }) },
+                                    modifier = Modifier.animateItem().padding(horizontal = dimens.pagePadding).widthIn(max = 760.dp).fillMaxWidth(),
+                                ) {
+                                    ShelfRow(group, Modifier.fillMaxWidth(), open)
                                 }
                             }
                             item { Spacer(Modifier.height(dimens.gapL)) }
@@ -326,7 +382,15 @@ fun ShelvesScreen(
             onDismiss = { renaming = null },
         )
     }
-    deleting?.let { group ->
+    deleting?.takeIf { !it.canDelete }?.let {
+        ConfirmDialog(
+            title = resources.getString(R.string.shelves_not_empty_title),
+            text = resources.getString(R.string.shelves_not_empty_text),
+            actions = listOf(DialogAction(resources.getString(R.string.shelves_not_empty_ok), primary = true) {}),
+            onDismiss = { deleting = null },
+        )
+    }
+    deleting?.takeIf { it.canDelete }?.let { group ->
         ConfirmDialog(
             title = resources.getString(R.string.shelves_delete_title, group.shelf),
             text = resources.getString(R.string.shelves_delete_text),
@@ -342,6 +406,10 @@ fun ShelvesScreen(
         )
     }
 }
+
+/** How many books still lack a shelf; nothing once every book has one. */
+@Composable
+private fun unshelvedSubtitle(count: Int): String? = if (count > 0) stringResource(R.string.fill_left, count) else null
 
 // ------------------------------------------------------------------------------------ phone
 
@@ -402,7 +470,7 @@ private fun PhoneShelves(
             } else {
                 listOfNotNull(
                     TopBarAction(TouchIcons.Pencil, stringResource(R.string.shelves_rename), { onRename(group) }),
-                    if (group.canDelete) TopBarAction(DeskIcons.Delete, stringResource(R.string.shelves_delete), { onDelete(group) }) else null,
+                    if (group.canDelete || group.books.isNotEmpty()) TopBarAction(DeskIcons.Delete, stringResource(R.string.shelves_delete), { onDelete(group) }) else null,
                 )
             },
             title = if (group.isUnshelved) stringResource(R.string.shelves_unshelved) else group.shelf,
@@ -411,7 +479,7 @@ private fun PhoneShelves(
     }
 
     Column(Modifier.fillMaxSize()) {
-        PageHeader(title, subtitle = stringResource(R.string.fill_left, unshelved))
+        PageHeader(title, subtitle = unshelvedSubtitle(unshelved))
         // list → shelf with Android's shared-axis transition; the predictive Back gesture shrinks the
         // open shelf with the finger. While books are being added or rows ticked, Back ends that first
         // (the top bar's handler), so the shelf only takes Back when neither is going on.
@@ -607,6 +675,22 @@ private fun PhoneShelfDetail(
 
 // ------------------------------------------------------------------------------------ DeX rows
 
+/** A shelf row's menu. The unshelved group is not a shelf: it can only be opened. */
+private fun shelfMenu(resources: Resources, group: ShelfGroup, onOpen: () -> Unit, onRename: () -> Unit, onDelete: () -> Unit): List<MenuEntry> {
+    val open = MenuEntry.Item(resources.getString(R.string.shelves_open), onOpen)
+    if (group.isUnshelved) return listOf(open)
+    return listOf(
+        open,
+        MenuEntry.Item(resources.getString(R.string.shelves_rename), onRename),
+        MenuEntry.Item(
+            resources.getString(if (group.canDelete) R.string.shelves_delete else R.string.shelves_delete_blocked),
+            onDelete,
+            enabled = group.canDelete,
+            destructive = true,
+        ),
+    )
+}
+
 @Composable
 private fun ShelfRow(group: ShelfGroup, modifier: Modifier, onClick: () -> Unit) {
     val colors = DeskTheme.colors
@@ -663,13 +747,16 @@ private fun AddBooksPanel(
     var message by remember(shelf, owner) { mutableStateOf<String?>(null) }
     var placed by remember { mutableIntStateOf(0) }
     val focus = remember { FocusRequester() }
+    // every hit: "put all" moves exactly what it counts, and the list scrolls
     val hits: List<SearchHit> = remember(index, query, owner) {
         val current = index
-        if (current == null || query.isBlank()) emptyList() else current.search(query, owner, limit = 50)
+        if (current == null || query.isBlank()) emptyList() else current.search(query, owner, limit = Int.MAX_VALUE)
     }
-    val shown = hits.take(if (compact) PHONE_HITS else SHOWN_HITS)
     val shelfKey = Shelves.key(shelf)
-    val notHere = hits.filter { Shelves.key(it.book.shelf) != shelfKey }
+    val notHere = remember(hits, shelfKey) { hits.filter { Shelves.key(it.book.shelf) != shelfKey } }
+    // a new search starts at the top; ↑↓ take the list along
+    val results = remember(shelf, owner, query) { LazyListState() }
+    LaunchedEffect(results, active) { results.reveal(active) }
     // on touch nothing is highlighted: Enter comes from a keyboard
     val highlight = !compact || DeskTheme.inputMode == InputMode.Pointer
 
@@ -691,14 +778,14 @@ private fun AddBooksPanel(
             modifier = fieldModifier.onPreviewKeyEvent { event ->
                 if (event.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
                 when (event.key) {
-                    Key.DirectionDown -> { if (shown.isNotEmpty()) active = (active + 1).coerceAtMost(shown.size - 1); true }
+                    Key.DirectionDown -> { if (hits.isNotEmpty()) active = (active + 1).coerceAtMost(hits.size - 1); true }
                     Key.DirectionUp -> { active = (active - 1).coerceAtLeast(0); true }
                     Key.Escape -> { onClose(); true }
                     else -> false
                 }
             },
             focusRequester = focus,
-            onEnter = { shown.getOrNull(active)?.let { place(listOf(it.book), false) } },
+            onEnter = { hits.getOrNull(active)?.let { place(listOf(it.book), false) } },
         )
     }
 
@@ -728,9 +815,10 @@ private fun AddBooksPanel(
             }
             LazyColumn(
                 Modifier.weight(1f).fillMaxWidth(),
+                state = results,
                 contentPadding = PaddingValues(top = dimens.gapXs, bottom = rememberShellContentPadding().calculateBottomPadding() + dimens.gapL),
             ) {
-                itemsIndexed(shown) { i, hit ->
+                itemsIndexed(hits) { i, hit ->
                     PhoneHitRow(hit, highlighted = highlight && i == active, here = Shelves.key(hit.book.shelf) == shelfKey, modifier = Modifier.animateItem()) {
                         place(listOf(hit.book), false)
                     }
@@ -744,9 +832,10 @@ private fun AddBooksPanel(
             if (query.isNotBlank() && hits.isEmpty()) {
                 Text(stringResource(R.string.shelves_add_none), style = DeskTheme.type.body, color = colors.textSecondary)
             }
-            if (shown.isNotEmpty()) {
-                Column {
-                    shown.forEachIndexed { i, hit ->
+            if (hits.isNotEmpty()) {
+                // takes what the panel's height leaves, so the field and "put all" stay on screen
+                LazyColumn(Modifier.weight(1f, fill = false).heightIn(max = RESULTS_HEIGHT).fillMaxWidth().verticalScrollbar(results), state = results) {
+                    itemsIndexed(hits) { i, hit ->
                         HitRow(hit, highlighted = i == active, here = Shelves.key(hit.book.shelf) == shelfKey) { place(listOf(hit.book), false) }
                     }
                 }
@@ -761,6 +850,23 @@ private fun AddBooksPanel(
     }
     // on opening and after every placement the cursor waits in the search for the next book
     LaunchedEffect(placed) { runCatching { focus.requestFocus() } }
+}
+
+/** Scrolls no further than needed for the result chosen with ↑↓ to be seen whole. */
+private suspend fun LazyListState.reveal(index: Int) {
+    val info = layoutInfo
+    val visible = info.visibleItemsInfo
+    val row = visible.firstOrNull { it.index == index }
+    val bottom = info.viewportEndOffset - info.afterContentPadding
+    when {
+        row == null -> {
+            // below the last row on screen it comes in at the bottom, otherwise at the top
+            val last = visible.lastOrNull()
+            scrollToItem(index, if (last != null && index > last.index) -(bottom - last.size).coerceAtLeast(0) else 0)
+        }
+        row.offset < 0 -> scrollBy(row.offset.toFloat())
+        row.offset + row.size > bottom -> scrollBy((row.offset + row.size - bottom).toFloat())
+    }
 }
 
 @Composable
