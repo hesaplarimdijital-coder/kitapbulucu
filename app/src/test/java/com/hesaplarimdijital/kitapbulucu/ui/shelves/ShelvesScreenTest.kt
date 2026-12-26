@@ -1,0 +1,222 @@
+package com.hesaplarimdijital.kitapbulucu.ui.shelves
+
+import android.content.Context
+import android.net.Uri
+import androidx.activity.ComponentActivity
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.remember
+import androidx.compose.ui.ExperimentalComposeUiApi
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.click
+import androidx.compose.ui.test.hasClickAction
+import androidx.compose.ui.test.hasScrollToNodeAction
+import androidx.compose.ui.test.hasSetTextAction
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.onAllNodesWithContentDescription
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onLast
+import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performKeyInput
+import androidx.compose.ui.test.performMouseInput
+import androidx.compose.ui.test.performScrollToNode
+import androidx.compose.ui.test.pressKey
+import androidx.compose.ui.test.rightClick
+import androidx.navigation.compose.rememberNavController
+import androidx.test.core.app.ApplicationProvider
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import com.hesaplarimdijital.kitapbulucu.WindowWidth
+import com.hesaplarimdijital.kitapbulucu.model.Book
+import com.hesaplarimdijital.kitapbulucu.model.BookTable
+import com.hesaplarimdijital.kitapbulucu.model.Owner
+import com.hesaplarimdijital.kitapbulucu.store.AppSettings
+import com.hesaplarimdijital.kitapbulucu.store.FakeDocuments
+import com.hesaplarimdijital.kitapbulucu.store.FileLinks
+import com.hesaplarimdijital.kitapbulucu.store.LibraryCache
+import com.hesaplarimdijital.kitapbulucu.store.LibraryStore
+import com.hesaplarimdijital.kitapbulucu.ui.AppShell
+import com.hesaplarimdijital.kitapbulucu.ui.Routes
+import com.hesaplarimdijital.kitapbulucu.ui.rememberFilePicker
+import com.hesaplarimdijital.kitapbulucu.ui.theme.AppFonts
+import com.hesaplarimdijital.kitapbulucu.ui.theme.AppPalette
+import com.hesaplarimdijital.kitapbulucu.xlsx.XlsxWriter
+import desktopkit.settings.rememberDeskPreferences
+import desktopkit.shell.ShellNavigator
+import desktopkit.shell.WidthClass
+import desktopkit.theme.DeskTheme
+import desktopkit.theme.DesktopKitTheme
+import desktopkit.theme.InputMode
+import desktopkit.theme.ThemeMode
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+import org.junit.rules.TemporaryFolder
+import org.junit.runner.RunWith
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
+
+private const val PHONE = "tr-w411dp-h891dp-hdpi"
+private const val DEX = "tr-w1920dp-h1080dp-mdpi"
+private const val TABLET = "tr-w1280dp-h720dp-mdpi"
+
+/** The Shelves screen in the app's shell: opening a shelf from the library, Back, adding books, the row menu. */
+@OptIn(ExperimentalTestApi::class, ExperimentalComposeUiApi::class)
+@RunWith(AndroidJUnit4::class)
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+class ShelvesScreenTest {
+
+    @get:Rule
+    val compose = createAndroidComposeRule<ComponentActivity>()
+
+    @get:Rule
+    val folder = TemporaryFolder()
+
+    private val context: Context get() = ApplicationProvider.getApplicationContext()
+    private lateinit var store: LibraryStore
+    private lateinit var navigator: ShellNavigator
+
+    /** My list: two books on R5, one on R6, forty one-book shelves, seventy "Kalem" books on DEPO; all shelved. */
+    private val mine: List<Book> =
+        listOf(Book("Aa Beşinci", "Ece Er", "R5"), Book("Ab Altıncı", "Ece Er", "R6"), Book("Ac Komşu", "Ece Er", "R5")) +
+            (1..40).map { Book("Sıra %02d".format(it), "Ece Er", "S%02d".format(it)) } +
+            (1..70).map { Book("Kalem %03d".format(it), "Deniz Yalın", "DEPO") } +
+            Book("Vitrindeki Kitap", "Ece Er", "VITRIN")
+
+    private fun shell(
+        route: String,
+        width: WidthClass,
+        input: InputMode = if (width == WidthClass.Compact) InputMode.Touch else InputMode.Pointer,
+        shelf: ShelfTarget? = null,
+        query: String? = null,
+    ) {
+        val documents = FakeDocuments()
+        val dad = Uri.parse("content://test/Babam.xlsx")
+        val me = Uri.parse("content://test/Benim.xlsx")
+        documents.bytes[dad] = XlsxWriter.write(listOf(BookTable(listOf(Book("Defter", "Nur Akın", "A1"))).toSheetSpec("Babam")))
+        documents.bytes[me] = XlsxWriter.write(listOf(BookTable(mine).toSheetSpec("Benim")))
+        val links = FileLinks(context.getSharedPreferences("shelves-links", Context.MODE_PRIVATE))
+        links.set(Owner.DAD, dad, "Babam.xlsx")
+        links.set(Owner.ME, me, "Benim.xlsx")
+        store = LibraryStore(links, documents, LibraryCache(folder.root), CoroutineScope(Dispatchers.Unconfined), io = Dispatchers.Unconfined).also { it.start() }
+        store.shelfCatalog.add(Owner.ME, "BOŞ", "Boş raf")
+        val settings = AppSettings(context.getSharedPreferences("shelves-app", Context.MODE_PRIVATE)).also { it.updateMe(Owner.ME) }
+        compose.runOnUiThread { compose.activity.actionBar?.hide() }
+        compose.setContent {
+            DesktopKitTheme(themeMode = ThemeMode.Light, accent = AppPalette.Bordo, inputMode = input, fonts = AppFonts.desk, colors = { AppPalette.warm(it, AppPalette.Bordo) }) {
+                WindowWidth {
+                    Box(Modifier.fillMaxSize().background(DeskTheme.colors.background)) {
+                        val prefs = rememberDeskPreferences(accents = AppPalette.accents)
+                        val controller = rememberNavController()
+                        navigator = remember { ShellNavigator(controller) }
+                        LaunchedEffect(Unit) { if (route != Routes.SEARCH) navigator.navigate(route) }
+                        AppShell(prefs, width, controller, store, settings, rememberFilePicker(store), initialShelf = shelf, initialShelfQuery = query)
+                    }
+                }
+            }
+        }
+        compose.waitForIdle()
+    }
+
+    private fun go(route: String) {
+        compose.runOnUiThread { navigator.navigate(route) }
+        compose.waitForIdle()
+    }
+
+    private fun back() {
+        compose.runOnUiThread { compose.activity.onBackPressedDispatcher.onBackPressed() }
+        compose.waitForIdle()
+    }
+
+    private fun click(label: String) {
+        compose.onNode(hasText(label) and hasClickAction()).performClick()
+        compose.waitForIdle()
+    }
+
+    private fun rightClick(label: String) {
+        compose.onNode(hasText(label) and hasClickAction()).performMouseInput { rightClick() }
+        compose.waitForIdle()
+    }
+
+    private fun count(part: String) = compose.onAllNodesWithText(part, substring = true).fetchSemanticsNodes().size
+    private fun shown(text: String) = compose.onNodeWithText(text).assertIsDisplayed()
+    private fun absent(text: String) = assertEquals("“$text” should not be on screen", 0, count(text))
+
+    /** Scrolls the list that holds it until [text] is composed; lists that are not lazy lists show it already. */
+    private fun scrollTo(text: String) {
+        val lists = compose.onAllNodes(hasScrollToNodeAction())
+        for (i in 0 until lists.fetchSemanticsNodes().size) {
+            if (runCatching { lists[i].performScrollToNode(hasText(text)) }.isSuccess) break
+        }
+        compose.waitForIdle()
+    }
+
+    private fun openViaLibrary(title: String, phone: Boolean) {
+        go(Routes.LIBRARY)
+        if (phone) click(title) else rightClick(title)
+        click("Raftaki diğer kitaplar")
+    }
+
+    private fun onShelfR5() {
+        shown("Aa Beşinci")
+        shown("Ac Komşu")
+        absent("Ab Altıncı")
+    }
+
+    private fun onShelfR6() {
+        shown("Ab Altıncı")
+        absent("Aa Beşinci")
+    }
+
+    // ---------------------------------------------------------------- "Raftaki diğer kitaplar"
+
+    private fun jumpAfterShelvesVisited(width: WidthClass) {
+        shell(Routes.SHELVES, width)
+        openViaLibrary("Aa Beşinci", width == WidthClass.Compact)
+        onShelfR5()
+    }
+
+    private fun jumpTwice(width: WidthClass) {
+        val phone = width == WidthClass.Compact
+        shell(Routes.LIBRARY, width)
+        openViaLibrary("Aa Beşinci", phone)
+        onShelfR5()
+        openViaLibrary("Ab Altıncı", phone)
+        onShelfR6()
+    }
+
+    @Test @Config(qualifiers = PHONE)
+    fun phoneOpensTheShelfAfterTheShelvesTabWasVisited() = jumpAfterShelvesVisited(WidthClass.Compact)
+
+    @Test @Config(qualifiers = DEX)
+    fun wideOpensTheShelfAfterTheShelvesTabWasVisited() = jumpAfterShelvesVisited(WidthClass.ExtraLarge)
+
+    @Test @Config(qualifiers = PHONE)
+    fun phoneOpensTheShelfOfTheSecondBook() = jumpTwice(WidthClass.Compact)
+
+    @Test @Config(qualifiers = DEX)
+    fun wideOpensTheShelfOfTheSecondBook() = jumpTwice(WidthClass.ExtraLarge)
+
+    @Test @Config(qualifiers = DEX)
+    fun aFollowedRequestIsNotFollowedAgain() {
+        shell(Routes.LIBRARY, WidthClass.ExtraLarge)
+        openViaLibrary("Aa Beşinci", phone = false)
+        click("Bütün raflar")
+        go(Routes.LIBRARY)
+        go(Routes.SHELVES)
+        absent("Bütün raflar")
+        absent("Aa Beşinci")
+    }
+}

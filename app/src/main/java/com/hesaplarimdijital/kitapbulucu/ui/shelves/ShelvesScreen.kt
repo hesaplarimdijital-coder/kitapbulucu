@@ -114,9 +114,13 @@ import desktopkit.components.rememberListAppear
 import desktopkit.components.listAppear
 import desktopkit.components.animatedStateBackground
 import desktopkit.components.ListAppear
+import java.util.UUID
 
-/** Where the Shelves screen should open: a list and, optionally, one shelf. */
-data class ShelfTarget(val owner: Owner, val shelf: String?)
+/**
+ * Where the Shelves screen should open: a list and, optionally, one shelf. Each instance is one
+ * request: the screen follows an [id] once, so it has to differ even after the process was killed.
+ */
+data class ShelfTarget(val owner: Owner, val shelf: String?, val id: String = UUID.randomUUID().toString())
 
 /** How many search results the add-books panel lists on DeX; "put all" still takes every result. */
 private const val SHOWN_HITS = 6
@@ -148,9 +152,21 @@ fun ShelvesScreen(
     val resources = LocalContext.current.resources
     val colors = DeskTheme.colors
     val dimens = DeskTheme.dimens
-    var owner by rememberSaveable(target) { mutableStateOf(target?.owner ?: settings?.me ?: Owner.DAD) }
-    var openShelf by rememberSaveable(target) { mutableStateOf(target?.shelf) }
-    var adding by rememberSaveable(target) { mutableStateOf(initialAddQuery != null) }
+    var owner by rememberSaveable { mutableStateOf(target?.owner ?: settings?.me ?: Owner.DAD) }
+    var openShelf by rememberSaveable { mutableStateOf(target?.shelf) }
+    var adding by rememberSaveable { mutableStateOf(initialAddQuery != null) }
+    // the request already followed; the one the screen starts with is followed by the values above
+    var followed by rememberSaveable { mutableStateOf(target?.id.orEmpty()) }
+    // The tab's saved state comes back when the screen is entered again and wins over initial
+    // values, so a new request ("Raftaki diğer kitaplar") is applied here, once.
+    LaunchedEffect(target?.id) {
+        if (target != null && target.id != followed) {
+            owner = target.owner
+            openShelf = target.shelf
+            adding = false
+            followed = target.id
+        }
+    }
     var creating by remember { mutableStateOf(false) }
     var renaming by remember { mutableStateOf<ShelfGroup?>(null) }
     var deleting by remember { mutableStateOf<ShelfGroup?>(null) }
