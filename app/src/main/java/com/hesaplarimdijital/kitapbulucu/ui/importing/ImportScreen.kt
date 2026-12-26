@@ -347,7 +347,8 @@ private fun Review(
         else -> ImportTexts.preview(resources, counts)
     }
     val applyClick = { if (me != null && target != me) confirmOther = true else applyPlan() }
-    val canApply = outcome != null && outcome.first.isNotEmpty()
+    // an answer alone is worth applying: it is remembered, so the next merge does not ask again
+    val canApply = outcome != null && (outcome.first.isNotEmpty() || sameBook.isNotEmpty())
     val phoneBar: @Composable ColumnScope.() -> Unit = {
         if (line != null) Text(line, style = type.body, color = if (counts == null) colors.warning else colors.textSecondary)
         BottomActions(

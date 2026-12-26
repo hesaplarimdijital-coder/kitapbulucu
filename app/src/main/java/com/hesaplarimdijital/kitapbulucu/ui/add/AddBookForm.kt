@@ -3,6 +3,7 @@ package com.hesaplarimdijital.kitapbulucu.ui.add
 import com.hesaplarimdijital.kitapbulucu.model.Book
 import com.hesaplarimdijital.kitapbulucu.model.BookTable
 import com.hesaplarimdijital.kitapbulucu.model.Owner
+import com.hesaplarimdijital.kitapbulucu.search.BookGroups
 import com.hesaplarimdijital.kitapbulucu.store.ChangeApplier
 import com.hesaplarimdijital.kitapbulucu.store.LibraryStore
 
@@ -73,7 +74,11 @@ object AddBookForm {
             ),
         )
         if (!confirmedDuplicate) {
-            val existing = table?.books?.firstOrNull { ChangeApplier.identity(it) == ChangeApplier.identity(book) }
+            // the row the copy would join, else the same book with other marks ("A.Hamdi" / "A. Hamdi")
+            val identity = ChangeApplier.identity(book)
+            val key = BookGroups.key(book.title, book.author)
+            val existing = table?.books?.firstOrNull { ChangeApplier.identity(it) == identity }
+                ?: table?.books?.firstOrNull { it.signed == book.signed && BookGroups.key(it.title, it.author) == key }
             if (existing != null) return Check.Exists(book, existing)
         }
         if (!confirmedOther && me != null && fields.owner != me) return Check.OtherList(book)

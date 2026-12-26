@@ -4,11 +4,14 @@ import com.hesaplarimdijital.kitapbulucu.model.Book
 import com.hesaplarimdijital.kitapbulucu.model.BookColumn
 import com.hesaplarimdijital.kitapbulucu.model.BookTable
 import com.hesaplarimdijital.kitapbulucu.model.Owner
+import com.hesaplarimdijital.kitapbulucu.model.Shelves
 import com.hesaplarimdijital.kitapbulucu.search.EditDistance
 import com.hesaplarimdijital.kitapbulucu.store.Change
 import com.hesaplarimdijital.kitapbulucu.text.Cleaning
 import com.hesaplarimdijital.kitapbulucu.text.Fold
 import com.hesaplarimdijital.kitapbulucu.text.TurkishText
+import java.util.Collections
+import java.util.IdentityHashMap
 
 /**
  * Merging an Excel file into a list (S-23, ARCHITECTURE 10). The incoming rows are cleaned by
@@ -129,46 +132,63 @@ object MergePlan {
         val ambiguous = ArrayList<Ambiguous>()
         val distance = EditDistance()
 
-        fun take(candidates: List<Int>?): Int? = candidates?.firstOrNull { it in unmatched }
-
-        for (book in incoming) {
-            // 1) the same title, author and signed mark
-            var match = take(byIdentity[identity(book)])
-            // 2) the same title and author, the signed mark differs: a change of İmzalı, when unique
-            if (match == null) {
-                val sameTitle = byTitleAuthor[titleAuthor(book)]?.filter { it in unmatched }
-                if (sameTitle != null && sameTitle.size == 1) match = sameTitle.single()
-            }
-            // 3) a typo away (but never a different volume number)
-            if (match == null) {
-                match = byAuthor[authorKey(book)]?.firstOrNull { index -> index in unmatched && isTypo(book, current[index], distance) }
-            }
-            if (match != null) {
-                unmatched.remove(match)
-                val fields = differences(current[match], book)
-                if (fields.isNotEmpty()) changed.add(Changed(current[match], book, fields))
-                continue
-            }
-            // 4) the same words with another number, or one title extending the other: ask (or remember)
-            val doubtful = byAuthor[authorKey(book)]?.firstOrNull { index -> index in unmatched && isDoubtful(book, current[index]) }
-            if (doubtful != null) {
-                val pair = Ambiguous(book, current[doubtful])
-                when (decisions[pair.key]) {
-                    true -> {
-                        unmatched.remove(doubtful)
-                        val fields = differences(current[doubtful], book).filter { it.column != BookColumn.TITLE && it.column != BookColumn.AUTHOR }
-                        if (fields.isNotEmpty()) changed.add(Changed(current[doubtful], book, fields))
-                    }
-                    false -> added.add(book)
-                    null -> ambiguous.add(pair)
-                }
-                continue
-            }
-            added.add(book)
+        // the sure matches of every row come first, so a looser one never takes a row that another row of the file is
+        val ids = incoming.map(::identity)
+        val matches = arrayOfNulls<Int>(incoming.size)
+        fun settle(find: (Int, Book) -> Int?) = incoming.forEachIndexed { i, book ->
+            if (matches[i] == null) find(i, book)?.let { matches[i] = it; unmatched.remove(it) }
         }
-        // a pair the user is asked about keeps its existing row out of "missing"
+        fun free(candidates: List<Int>?): List<Int> = candidates.orEmpty().filter { it in unmatched }
+        // 1) the same title, author and signed mark; among several rows of one book, the one on the same shelf
+        settle { i, book -> if (book.shelf.isBlank()) null else free(byIdentity[ids[i]]).firstOrNull { sameShelf(current[it], book) } }
+        settle { i, _ -> free(byIdentity[ids[i]]).firstOrNull() }
+        // 2) the same title and author, the signed mark differs, when unique
+        settle { i, book -> if (ids[i] in byIdentity) null else free(byTitleAuthor[titleAuthor(book)]).singleOrNull() }
+
+        // How many more copies of a book the whole file has than the whole list: a book standing on two
+        // shelves is two rows here and may be one row with a count there. Never less than none.
+        val surplus = HashMap<String, Int>()
+        incoming.forEachIndexed { i, book -> if (ids[i] in byIdentity) surplus[ids[i]] = (surplus[ids[i]] ?: 0) + book.copies }
+        for (id in surplus.keys.toList()) surplus[id] = surplus.getValue(id) - byIdentity.getValue(id).sumOf { current[it].copies }
+        fun grant(id: String, wanted: Int): Int {
+            val given = minOf(wanted, surplus.getValue(id)).coerceAtLeast(0)
+            surplus[id] = surplus.getValue(id) - given
+            return given
+        }
+
+        incoming.forEachIndexed { i, book ->
+            val match = matches[i]
+            if (match != null) {
+                val existing = current[match]
+                val copies = if (ids[i] in byIdentity) existing.copies + grant(ids[i], book.copies - existing.copies) else maxOf(existing.copies, book.copies)
+                val fields = differences(existing, book, copies)
+                if (fields.isNotEmpty()) changed.add(Changed(existing, book, fields))
+                return@forEachIndexed
+            }
+            if (ids[i] in byIdentity) {
+                // one more row of a book whose rows in the list are all matched: only copies the list does not count yet are new
+                val copies = grant(ids[i], book.copies)
+                if (copies > 0) added.add(book.copy(copies = copies))
+                return@forEachIndexed
+            }
+            // 3) a typo away, the same words with another number, or one title extending the other: ask (or remember)
+            val doubtful = byAuthor[authorKey(book)].orEmpty().filter { it in unmatched && (isTypo(book, current[it], distance) || isDoubtful(book, current[it])) }
+            val same = doubtful.firstOrNull { decisions[decisionKey(book, current[it])] == true }
+            val open = doubtful.firstOrNull { decisions[decisionKey(book, current[it])] == null }
+            when {
+                same != null -> {
+                    unmatched.remove(same)
+                    val fields = differences(current[same], book)
+                    if (fields.isNotEmpty()) changed.add(Changed(current[same], book, fields))
+                }
+                open != null -> ambiguous.add(Ambiguous(book, current[open]))
+                else -> added.add(book)
+            }
+        }
+        // a pair the user is asked about keeps its existing row out of "missing", and so does another row of a book the file has
         val asked = ambiguous.map { it.existing }.toSet()
-        val missing = unmatched.sorted().map { current[it] }.filter { it !in asked }
+        val inFile = ids.toSet()
+        val missing = unmatched.sorted().map { current[it] }.filter { it !in asked && identity(it) !in inFile }
         return Plan(owner, added, changed, missing, ambiguous, duplicates)
     }
 
@@ -179,28 +199,24 @@ object MergePlan {
         var added = 0
         var changed = 0
         var removed = 0
-        plan.added.forEachIndexed { index, book ->
-            if (index !in choices.addedOff) {
-                changes.add(Change.Add(plan.owner, book))
-                added++
-            }
-        }
         plan.changed.forEachIndexed { index, change ->
             if (index !in choices.changedOff) {
                 changes.add(Change.Edit(plan.owner, change.existing, change.merged))
                 changed++
             }
         }
+        // one row of the list can be one book of the file only: a second "same book" for it is a book of its own
+        val taken = Collections.newSetFromMap(IdentityHashMap<Book, Boolean>())
+        val apart = ArrayList<Book>()
         for (pair in plan.ambiguous) {
-            if (choices.sameBook[pair.key] == true) {
-                val fields = differences(pair.existing, pair.incoming).filter { it.column != BookColumn.TITLE && it.column != BookColumn.AUTHOR }
+            if (choices.sameBook[pair.key] == true && taken.add(pair.existing)) {
+                val fields = differences(pair.existing, pair.incoming)
                 if (fields.isNotEmpty()) {
                     changes.add(Change.Edit(plan.owner, pair.existing, Changed(pair.existing, pair.incoming, fields).merged))
                     changed++
                 }
             } else {
-                changes.add(Change.Add(plan.owner, pair.incoming))
-                added++
+                apart.add(pair.incoming)
             }
         }
         plan.missing.forEachIndexed { index, book ->
@@ -209,21 +225,27 @@ object MergePlan {
                 removed++
             }
         }
+        // after the edits: an added book may join a row of the same book, and an edit made for the row as it was would undo that
+        for (book in plan.added.filterIndexed { index, _ -> index !in choices.addedOff } + apart) {
+            changes.add(Change.Add(plan.owner, book))
+            added++
+        }
         return changes to Result(added, changed, removed)
     }
 
-    /** What the file says differently; empty file values are not differences. */
-    fun differences(existing: Book, incoming: Book): List<FieldChange> {
+    /**
+     * What the file says differently. Empty file values are not differences, nor are case and spacing. The
+     * title and author stay as the list has them. The file can add a signed mark and raise the count (to
+     * [copies]), but never takes either back: a file without those columns would clear them everywhere.
+     */
+    fun differences(existing: Book, incoming: Book, copies: Int = maxOf(existing.copies, incoming.copies)): List<FieldChange> {
         val result = ArrayList<FieldChange>()
         fun text(column: BookColumn, old: String, new: String) {
-            if (new.isNotBlank() && TurkishText.squeeze(new) != TurkishText.squeeze(old)) result.add(FieldChange(column, old, TurkishText.squeeze(new)))
+            if (new.isNotBlank() && TurkishText.lower(TurkishText.squeeze(new)) != TurkishText.lower(TurkishText.squeeze(old))) result.add(FieldChange(column, old, TurkishText.squeeze(new)))
         }
-        // title and author only change when they differ beyond case, Turkish letters and punctuation (a typo fixed in Excel)
-        if (loose(existing.title) != loose(incoming.title)) text(BookColumn.TITLE, existing.title, incoming.title)
-        if (loose(existing.author) != loose(incoming.author)) text(BookColumn.AUTHOR, existing.author, incoming.author)
-        text(BookColumn.SHELF, existing.shelf, incoming.shelf)
-        if (incoming.copies != existing.copies) result.add(FieldChange(BookColumn.COPIES, existing.copies.toString(), incoming.copies.toString()))
-        if (incoming.signed != existing.signed) result.add(FieldChange(BookColumn.SIGNED, if (existing.signed) "Evet" else "", if (incoming.signed) "Evet" else ""))
+        if (!sameShelf(existing, incoming)) text(BookColumn.SHELF, existing.shelf, incoming.shelf)
+        if (copies > existing.copies) result.add(FieldChange(BookColumn.COPIES, existing.copies.toString(), copies.toString()))
+        if (incoming.signed && !existing.signed) result.add(FieldChange(BookColumn.SIGNED, "", BookTable.SIGNED_TEXT))
         text(BookColumn.PUBLISHER, existing.publisher, incoming.publisher)
         text(BookColumn.YEAR, existing.year, incoming.year)
         text(BookColumn.ISBN, existing.isbn, incoming.isbn)
@@ -233,7 +255,7 @@ object MergePlan {
 
     // ------------------------------------------------------------------ keys
 
-    private fun loose(text: String): String = Fold.ascii(Cleaning.fold(text))
+    private fun sameShelf(a: Book, b: Book): Boolean = Shelves.key(a.shelf) == Shelves.key(b.shelf)
 
     private fun authorKey(book: Book): String = Fold.ascii(Cleaning.fold(book.author))
 
@@ -265,7 +287,7 @@ object MergePlan {
         val ta = Fold.ascii(Cleaning.fold(a.title)).split(" ")
         val tb = Fold.ascii(Cleaning.fold(b.title)).split(" ")
         val (short, long) = if (ta.size <= tb.size) ta to tb else tb to ta
-        return short.size >= 2 && long.size > short.size && long.take(short.size) == short &&
+        return short.any { it.isNotEmpty() } && long.size > short.size && long.take(short.size) == short &&
             long.drop(short.size).all { Cleaning.isVolumeToken(it) || it in VOLUME_WORDS }
     }
 

@@ -26,8 +26,11 @@ class ShelfGroup(
 data class ShelfEntry(val code: String, val note: String = "")
 
 object Shelves {
-    /** The same shelf written as "b3", "B3 " or "B 3" is one shelf. */
-    fun key(shelf: String): String = TurkishText.upper(TurkishText.squeeze(shelf)).replace(" ", "")
+    /** The same shelf written as "b3", "B3 " or "B 3" is one shelf; "1 12" and "11 2" are two. */
+    fun key(shelf: String): String = TurkishText.upper(TurkishText.squeeze(shelf)).replace(LOOSE_SPACE, "")
+
+    /** Any space but one between two digits. */
+    private val LOOSE_SPACE = Regex("(?<![0-9]) | (?![0-9])")
 
     /** Shelves in natural order (A2 before A10), the unshelved group last; positions are the rows in the file. */
     fun group(books: List<Book>): List<ShelfGroup> {

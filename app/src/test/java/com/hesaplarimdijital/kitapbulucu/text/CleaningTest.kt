@@ -37,4 +37,18 @@ class CleaningTest {
         assertEquals("hala istanbul un kedileri", Cleaning.fold("Hâlâ İSTANBUL'un, KEDİLERİ!"))
         assertEquals("Bülent Ecevit'e", Cleaning.titleCase("BÜLENT ECEVİT'E"))
     }
+
+    @Test
+    fun takesTheSignedMarkerTypedWithoutTurkishLetters() {
+        assertEquals("KAR" to "İmzalı", x("KAR - IMZALI"))
+        assertEquals("Kar" to "İmzalı", x("Kar (imzali)"))
+        assertEquals("IMZASIZ MEKTUPLAR" to null, x("IMZASIZ MEKTUPLAR"))
+    }
+
+    @Test
+    fun ordinalsAndSingleLettersTellVolumesApart() {
+        assertTrue(Cleaning.differsOnlyByNumber("ANILAR BİRİNCİ KİTAP", "Anılar Üçüncü Kitap"))
+        assertTrue(Cleaning.differsOnlyByNumber("Ansiklopedi A", "Ansiklopedi B"))
+        assertFalse(Cleaning.differsOnlyByNumber("Birinci Kitap", "Birinci Kitap"))
+    }
 }
