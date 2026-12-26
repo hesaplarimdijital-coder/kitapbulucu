@@ -39,6 +39,8 @@ object AddBookForm {
         data class Exists(val book: Book, val existing: Book) : Check()
         /** Writing to the other person's list: ask first. */
         data class OtherList(val book: Book) : Check()
+        /** A bought wish leaves the other person's to-buy list: ask first. */
+        data class OtherWishes(val book: Book) : Check()
         data class Ready(val book: Book) : Check()
     }
 
@@ -60,8 +62,16 @@ object AddBookForm {
     /**
      * [me] is whose device this is; [table] what the chosen library holds now (pending changes
      * included). [confirmedOther] and [confirmedDuplicate] are the user's answers so far.
+     * [wishOwner] is whose to-buy list the book leaves when a wish was bought.
      */
-    fun check(fields: AddBookFields, me: Owner?, table: BookTable?, confirmedOther: Boolean = false, confirmedDuplicate: Boolean = false): Check {
+    fun check(
+        fields: AddBookFields,
+        me: Owner?,
+        table: BookTable?,
+        confirmedOther: Boolean = false,
+        confirmedDuplicate: Boolean = false,
+        wishOwner: Owner? = null,
+    ): Check {
         if (fields.title.isBlank()) return Check.NeedTitle
         val copies = fields.copies.trim().ifEmpty { "1" }.toIntOrNull()
         if (copies == null || copies < 1) return Check.BadCopies
@@ -77,6 +87,7 @@ object AddBookForm {
             if (existing != null) return Check.Exists(book, existing)
         }
         if (!confirmedOther && me != null && fields.owner != me) return Check.OtherList(book)
+        if (!confirmedOther && me != null && wishOwner != null && wishOwner != me) return Check.OtherWishes(book)
         return Check.Ready(book)
     }
 }
