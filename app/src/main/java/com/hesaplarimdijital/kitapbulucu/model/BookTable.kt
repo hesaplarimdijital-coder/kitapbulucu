@@ -69,9 +69,10 @@ class BookTable(val books: List<Book>, val extraHeaders: List<String> = emptyLis
         /**
          * Books of [sheet]. The header row is found by its column names; when none is found and the
          * user made a [mapping] for this sheet, the mapping says which column holds what. Null when
-         * neither works: the sheet needs a mapping.
+         * neither works: the sheet needs a mapping. Known columns outside [columns] are carried
+         * like unknown ones ([Wishes]).
          */
-        fun parse(sheet: Sheet, mapping: ColumnMapping? = null): Parsed? {
+        fun parse(sheet: Sheet, mapping: ColumnMapping? = null, columns: Set<BookColumn> = BookColumn.entries.toSet()): Parsed? {
             val detected = detectHeaderRow(sheet)
             val useMapping = mapping != null && mapping.columns.containsValue(BookColumn.TITLE) && mapping.fits(sheet, detected)
             val headerRow: Int
@@ -89,7 +90,7 @@ class BookTable(val books: List<Book>, val extraHeaders: List<String> = emptyLis
                 header = sheet.rows[headerRow]
                 header.forEachIndexed { index, text ->
                     val column = BookColumn.match(text)
-                    if (column != null && column !in standard) {
+                    if (column != null && column in columns && column !in standard) {
                         standard[column] = index
                     } else {
                         extraColumns.add(index)

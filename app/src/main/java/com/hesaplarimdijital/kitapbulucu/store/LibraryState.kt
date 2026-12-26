@@ -22,6 +22,17 @@ enum class LoadFailure {
     NO_HEADER,
 }
 
+/** Why an owner's to-buy list cannot be changed now; the store takes no wish changes while it is so. */
+enum class WishesBlocked {
+    /**
+     * The workbook has an "Alınacaklar" sheet the app cannot write back without losing something:
+     * its first filled row does not name the columns. The sheet is carried along unchanged.
+     */
+    UNREADABLE_SHEET,
+    /** The linked file is not an .xlsx workbook (a .csv list), so it cannot hold a second sheet. */
+    NOT_XLSX,
+}
+
 /** Everything a screen needs to know about one library. */
 data class LibraryState(
     val owner: Owner,
@@ -40,10 +51,17 @@ data class LibraryState(
     val problems: List<BookTable.Problem> = emptyList(),
     /** Names of the filled sheets, when the workbook has more than one. */
     val sheetNames: List<String> = emptyList(),
-    /** Changes shown in [table] but not yet written to the file. */
+    /** Changes shown in [table] and [wishes] but not yet written to the file. */
     val pendingChanges: Int = 0,
     /** Why the last write failed; the changes stay pending and are tried again. */
     val writeFailure: WriteFailure? = null,
+    /**
+     * The to-buy list (ARCHITECTURE 4), from the same read as [table] and with the pending changes
+     * applied; null until anything was read, empty when the file has no such sheet.
+     */
+    val wishes: BookTable? = null,
+    /** Why wishes cannot be added, edited or removed now; null when they can. */
+    val wishesBlocked: WishesBlocked? = null,
 ) {
     val isLinked: Boolean get() = status != LoadStatus.NOT_LINKED
     val bookCount: Int get() = table?.books?.size ?: 0

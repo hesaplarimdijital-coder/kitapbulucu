@@ -2,6 +2,7 @@ package com.hesaplarimdijital.kitapbulucu.store
 
 import android.net.Uri
 import com.hesaplarimdijital.kitapbulucu.model.Book
+import com.hesaplarimdijital.kitapbulucu.model.BookList
 import com.hesaplarimdijital.kitapbulucu.model.BookTable
 import com.hesaplarimdijital.kitapbulucu.model.ColumnMapping
 import com.hesaplarimdijital.kitapbulucu.model.Owner
@@ -141,7 +142,7 @@ class LibraryStore(
      * next refresh when that fails. Text fields are tidied the way a read would tidy them, so
      * the write can be checked against what the file reads back as.
      */
-    fun submit(change: Change, label: String? = null) = submitAll(listOf(change), label)
+    fun submit(change: Change, label: String? = null): Boolean = submitAll(listOf(change), label)
 
     /**
      * Records changes made together (a move is an Add and a Remove, a shelf given to many books
@@ -149,9 +150,13 @@ class LibraryStore(
      * in the group waits for the group's Add to the other file, so a moved book is never missing
      * from both. [label] is what the undo bar says; null keeps the step out of the undo history.
      * [onUndo] runs when the step is undone, for state kept outside the files (the shelf list).
+     *
+     * False when nothing was recorded: one of the changes is for a to-buy list that cannot be
+     * changed now ([LibraryState.wishesBlocked]). The whole step is refused then, not a part of it.
      */
-    fun submitAll(changes: List<Change>, label: String? = null, onUndo: (() -> Unit)? = null) {
-        if (changes.isEmpty()) return
+    fun submitAll(changes: List<Change>, label: String? = null, onUndo: (() -> Unit)? = null): Boolean {
+        if (changes.isEmpty()) return true
+        if (changes.any { it.list == BookList.WISHES && state(it.owner).wishesBlocked != null }) return false
         val now = clock()
         var tidy = changes.map { change ->
             when (change) {
@@ -185,6 +190,7 @@ class LibraryStore(
             rebuildIndex()
             refreshNow()
         }
+        return true
     }
 
     /** Takes back the last step (Ctrl+Z, "Geri al"); false when there is nothing to undo. */

@@ -1,6 +1,7 @@
 package com.hesaplarimdijital.kitapbulucu.store
 
 import com.hesaplarimdijital.kitapbulucu.model.Book
+import com.hesaplarimdijital.kitapbulucu.model.BookList
 import com.hesaplarimdijital.kitapbulucu.model.Owner
 import org.json.JSONArray
 import org.json.JSONObject
@@ -22,10 +23,40 @@ sealed interface Change {
      * the awaited change is pending this one is held back; if it is dropped unwritten, so is this one.
      */
     val waitFor: String? get() = null
+    /** Which of the owner's lists changes: the library, or the to-buy list on the workbook's second sheet. */
+    val list: BookList
 
-    data class Add(override val owner: Owner, val book: Book, override val id: String = newId(), override val at: Long = 0L) : Change
-    data class Edit(override val owner: Owner, val before: Book, val after: Book, override val id: String = newId(), override val at: Long = 0L, override val waitFor: String? = null) : Change
-    data class Remove(override val owner: Owner, val before: Book, override val id: String = newId(), override val at: Long = 0L, override val waitFor: String? = null) : Change
+    /**
+     * A wish already on the to-buy list is not added again. [keepTwin] adds it all the same: undo
+     * uses it to put back one of two rows of the same book, whose note would be lost otherwise.
+     */
+    data class Add(
+        override val owner: Owner,
+        val book: Book,
+        override val id: String = newId(),
+        override val at: Long = 0L,
+        override val list: BookList = BookList.LIBRARY,
+        val keepTwin: Boolean = false,
+    ) : Change
+
+    data class Edit(
+        override val owner: Owner,
+        val before: Book,
+        val after: Book,
+        override val id: String = newId(),
+        override val at: Long = 0L,
+        override val waitFor: String? = null,
+        override val list: BookList = BookList.LIBRARY,
+    ) : Change
+
+    data class Remove(
+        override val owner: Owner,
+        val before: Book,
+        override val id: String = newId(),
+        override val at: Long = 0L,
+        override val waitFor: String? = null,
+        override val list: BookList = BookList.LIBRARY,
+    ) : Change
 
     companion object {
         fun newId(): String = UUID.randomUUID().toString()
@@ -36,8 +67,9 @@ sealed interface Change {
 object ChangeJson {
     fun toJson(change: Change): JSONObject {
         val json = JSONObject().put("id", change.id).put("owner", change.owner.name).put("at", change.at)
+        if (change.list != BookList.LIBRARY) json.put("list", change.list.name)
         when (change) {
-            is Change.Add -> json.put("type", "add").put("book", book(change.book))
+            is Change.Add -> json.put("type", "add").put("book", book(change.book)).apply { if (change.keepTwin) put("keepTwin", true) }
             is Change.Edit -> json.put("type", "edit").put("before", book(change.before)).put("after", book(change.after)).apply { change.waitFor?.let { put("waitFor", it) } }
             is Change.Remove -> json.put("type", "remove").put("before", book(change.before)).apply { change.waitFor?.let { put("waitFor", it) } }
         }
@@ -49,10 +81,12 @@ object ChangeJson {
         val owner = Owner.entries.firstOrNull { it.name == json.optString("owner") } ?: return null
         val id = json.optString("id").ifEmpty { return null }
         val at = json.optLong("at", 0L)
+        val listName = json.optString("list").ifEmpty { BookList.LIBRARY.name }
+        val list = BookList.entries.firstOrNull { it.name == listName } ?: return null
         return when (json.optString("type")) {
-            "add" -> Change.Add(owner, book(json.optJSONObject("book") ?: return null), id, at)
-            "edit" -> Change.Edit(owner, book(json.optJSONObject("before") ?: return null), book(json.optJSONObject("after") ?: return null), id, at, json.optString("waitFor").ifEmpty { null })
-            "remove" -> Change.Remove(owner, book(json.optJSONObject("before") ?: return null), id, at, json.optString("waitFor").ifEmpty { null })
+            "add" -> Change.Add(owner, book(json.optJSONObject("book") ?: return null), id, at, list, json.optBoolean("keepTwin", false))
+            "edit" -> Change.Edit(owner, book(json.optJSONObject("before") ?: return null), book(json.optJSONObject("after") ?: return null), id, at, json.optString("waitFor").ifEmpty { null }, list)
+            "remove" -> Change.Remove(owner, book(json.optJSONObject("before") ?: return null), id, at, json.optString("waitFor").ifEmpty { null }, list)
             else -> null
         }
     }
