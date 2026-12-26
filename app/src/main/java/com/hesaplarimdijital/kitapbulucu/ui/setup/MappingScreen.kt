@@ -1,5 +1,6 @@
 package com.hesaplarimdijital.kitapbulucu.ui.setup
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
@@ -66,6 +67,8 @@ fun MappingScreen(owner: Owner, store: LibraryStore, onClose: () -> Unit) {
     val dimens = DeskTheme.dimens
     val phone = currentWidthClass() == WidthClass.Compact
     val listName = LibraryTexts.listName(resources, owner)
+    // drawn outside the shell: without this, the system Back leaves the app
+    BackHandler(onBack = onClose)
     val header: @Composable () -> Unit = {
         if (phone) PhoneHeader(stringResource(R.string.mapping_title), subtitle = listName, onClose = onClose)
         else PageHeader(stringResource(R.string.mapping_title), subtitle = listName)

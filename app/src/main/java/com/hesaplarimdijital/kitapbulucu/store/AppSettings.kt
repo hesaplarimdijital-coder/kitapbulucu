@@ -17,20 +17,27 @@ class AppSettings(private val prefs: SharedPreferences) {
     var setupDone: Boolean by mutableStateOf(prefs.getBoolean(KEY_SETUP_DONE, false))
         private set
 
+    /** True once setup has been finished, so it stays true while setup is open again from Settings; never cleared. */
+    var setupWasDone: Boolean by mutableStateOf(prefs.getBoolean(KEY_SETUP_WAS_DONE, setupDone))
+        private set
+
     fun updateMe(owner: Owner) {
         me = owner
         prefs.edit().putString(KEY_ME, owner.name).apply()
     }
 
     fun updateSetupDone(done: Boolean) {
+        // taken before setup_done is cleared, so installs that finished setup before this flag existed count too
+        if (done || setupDone) setupWasDone = true
         setupDone = done
-        prefs.edit().putBoolean(KEY_SETUP_DONE, done).apply()
+        prefs.edit().putBoolean(KEY_SETUP_DONE, done).putBoolean(KEY_SETUP_WAS_DONE, setupWasDone).apply()
     }
 
     companion object {
         const val FILE = "app"
         private const val KEY_ME = "me"
         private const val KEY_SETUP_DONE = "setup_done"
+        private const val KEY_SETUP_WAS_DONE = "setup_was_done"
 
         fun of(context: Context): AppSettings = AppSettings(context.getSharedPreferences(FILE, Context.MODE_PRIVATE))
     }
