@@ -43,7 +43,18 @@ class FoldTest {
     @Test
     fun knowsWhenTurkishLettersWereTyped() {
         assertTrue(Fold.hasTurkishLetters("kürk"))
-        assertTrue(Fold.hasTurkishLetters("Islık"))
+        assertTrue(Fold.hasTurkishLetters("Şarkı"))
+        assertFalse(Fold.hasTurkishLetters("İslık")) // ı and İ are folded at both levels
         assertFalse(Fold.hasTurkishLetters("kurk mantolu"))
+    }
+
+    @Test
+    fun foreignAndSeparatelyStoredAccentsAreFolded() {
+        assertEquals("slavoj zizek", Fold.turkish("Slavoj Žižek"))
+        assertEquals("capek nesbo lem dvorak", Fold.turkish("Čapek Nesbø Łem Dvořák"))
+        assertEquals("kürk istanbul", Fold.turkish("Ku\u0308rk I\u0307stanbul"))
+        assertEquals("istanbul", Fold.turkish("i\u0307stanbul"))
+        assertEquals("kurk", Fold.ascii("ku\u0308rk"))
+        assertEquals("groß æ 한 я", Fold.turkish("Groß Æ 한 Я")) // always one letter for one
     }
 }

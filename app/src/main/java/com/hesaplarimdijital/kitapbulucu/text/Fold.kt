@@ -1,5 +1,7 @@
 package com.hesaplarimdijital.kitapbulucu.text
 
+import java.text.Normalizer
+
 /**
  * The two folding levels the search works with (ARCHITECTURE 9).
  *
@@ -12,10 +14,16 @@ package com.hesaplarimdijital.kitapbulucu.text
  */
 object Fold {
     private val APOSTROPHES = setOf('\'', '’', '‘', 'ʼ', '`', '´')
+    private val ACCENTS = '\u0300'..'\u036F'
+
+    /** Letters stored as a plain letter and a separate accent mark, joined into one character: "u" + "¨" -> "ü". */
+    fun composed(text: String): String =
+        if (text.none { it in ACCENTS }) text else Normalizer.normalize(text, Normalizer.Form.NFC)
 
     fun turkish(text: String): String {
         val sb = StringBuilder(text.length)
-        for (ch in TurkishText.lower(text)) {
+        for (ch in TurkishText.lower(composed(text))) {
+            if (ch in ACCENTS) continue
             sb.append(
                 when (ch) {
                     'ı', 'î', 'ï', 'í', 'ì' -> 'i'
@@ -24,12 +32,20 @@ object Fold {
                     'ô', 'ó', 'ò', 'õ' -> 'o'
                     'ê', 'ë', 'é', 'è' -> 'e'
                     'ñ' -> 'n'
-                    else -> ch
+                    'ø' -> 'o'
+                    'ł' -> 'l'
+                    'đ' -> 'd'
+                    'ç', 'ğ', 'ö', 'ş', 'ü' -> ch
+                    else -> if (ch.code < 0x80) ch else withoutAccent(ch)
                 },
             )
         }
         return sb.toString()
     }
+
+    /** "ž" -> 'z'. Always one character for one, so positions in a folded word are positions in the word. */
+    private fun withoutAccent(ch: Char): Char =
+        Normalizer.normalize(ch.toString(), Normalizer.Form.NFD).filterNot { it in ACCENTS }.singleOrNull() ?: ch
 
     fun ascii(text: String): String {
         val sb = StringBuilder(text.length)
@@ -48,7 +64,11 @@ object Fold {
         return sb.toString()
     }
 
-    fun hasTurkishLetters(text: String): Boolean = text.any { it in "çğöşüÇĞÖŞÜİı" }
+    /**
+     * True when [text] has a letter that only level 2 flattens. İ and ı do not count: both levels fold
+     * them, and a phone keyboard turns a typed "is" into "İs" by itself.
+     */
+    fun hasTurkishLetters(text: String): Boolean = text.any { it in "çğöşüÇĞÖŞÜ" }
 
     /**
      * Level 1 words of a text. Letters and digits make a word; everything else separates,
