@@ -32,14 +32,15 @@ class SearchPerformanceTest {
         for (phrase in listOf("kar tanesi", "kurk mantlu", "şükrü ilgaz", "zyxwq vbnmq", pool[3].take(6))) {
             for (length in 1..phrase.length) typed.add(phrase.substring(0, length))
         }
-        repeat(2) { for (query in typed) index.search(query) } // warm up the JIT like a few seconds of real typing would
+        repeat(2) { for (query in typed) BookGroups.group(index.search(query, limit = Int.MAX_VALUE)) } // warm up the JIT like a few seconds of real typing would
 
         var slowest = 0L
         var slowestQuery = ""
         val report = StringBuilder()
         for (query in typed) {
             val start = System.nanoTime()
-            val hits = index.search(query)
+            val hits = index.search(query, limit = Int.MAX_VALUE)
+            BookGroups.group(hits) // as the search screen asks: everything, then one card per book
             val millis = (System.nanoTime() - start) / 1_000_000
             report.append("  '").append(query).append("' -> ").append(hits.size).append(" hits in ").append(millis).append(" ms\n")
             if (millis > slowest) {

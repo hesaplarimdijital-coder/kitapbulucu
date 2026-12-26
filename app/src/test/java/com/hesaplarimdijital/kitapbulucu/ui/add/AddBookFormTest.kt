@@ -53,4 +53,13 @@ class AddBookFormTest {
         val next = AddBookFields(title = "Kar", author = "Orhan Pamir", owner = Owner.ME, shelf = "B4", copies = "3", signed = true, note = "x").next()
         assertEquals(AddBookFields(owner = Owner.ME, shelf = "B4"), next)
     }
+
+    @Test
+    fun warnsWhenOnlyMarksDiffer() {
+        val table = BookTable(listOf(Book("İstanbul’un Kedileri", "A.Hamdi Pamir", "B1"), Book("İstanbul'un Kedileri", "A. Hamdi Pamir", "B2")))
+        fun shelfOf(title: String, author: String) = (AddBookForm.check(AddBookFields(title = title, author = author), Owner.DAD, table) as AddBookForm.Check.Exists).existing.shelf
+        assertEquals("B1", shelfOf("Istanbulun kedileri", "a hamdi pamir"))
+        assertEquals("B2", shelfOf("İstanbul'un Kedileri", "A. Hamdi Pamir")) // the row the copy would join comes first
+        assertTrue(AddBookForm.check(AddBookFields(title = "İstanbul'un Kedileri", author = "A. Hamdi Pamir", signed = true), Owner.DAD, table) is AddBookForm.Check.Ready)
+    }
 }

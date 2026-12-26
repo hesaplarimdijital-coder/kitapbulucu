@@ -73,6 +73,7 @@ import com.hesaplarimdijital.kitapbulucu.model.Owner
 import com.hesaplarimdijital.kitapbulucu.search.BookGroup
 import com.hesaplarimdijital.kitapbulucu.search.BookGroups
 import com.hesaplarimdijital.kitapbulucu.search.SearchHit
+import com.hesaplarimdijital.kitapbulucu.search.SearchIndex
 import com.hesaplarimdijital.kitapbulucu.store.LibraryStore
 import com.hesaplarimdijital.kitapbulucu.text.TurkishText
 import com.hesaplarimdijital.kitapbulucu.ui.LibraryTexts
@@ -185,10 +186,10 @@ fun SearchScreen(
 
     val currentIndex = index
     val groups = remember(currentIndex, query, filter) {
-        if (currentIndex == null || query.isBlank()) emptyList() else BookGroups.group(currentIndex.search(query, filter))
+        if (currentIndex == null || query.isBlank()) emptyList() else BookGroups.group(currentIndex.search(query, filter, limit = Int.MAX_VALUE))
     }
     val suggestions = remember(currentIndex, query, filter, groups) {
-        if (currentIndex == null || query.isBlank() || groups.isNotEmpty()) emptyList() else BookGroups.group(currentIndex.suggest(query, filter)).take(3)
+        if (currentIndex == null || query.isBlank() || groups.isNotEmpty()) emptyList() else BookGroups.group(currentIndex.suggest(query, filter, count = Int.MAX_VALUE)).take(SearchIndex.SUGGESTION_COUNT)
     }
     val shown = if (groups.isNotEmpty()) groups else suggestions
     // for screenshots a row can start opened (and highlighted)
