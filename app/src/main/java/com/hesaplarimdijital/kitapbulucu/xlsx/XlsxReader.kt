@@ -26,11 +26,36 @@ object XlsxReader {
     private const val SHARED_STRINGS = "xl/sharedStrings.xml"
     private const val STYLES = "xl/styles.xml"
 
-    fun read(input: InputStream): Workbook {
+    fun read(source: InputStream): Workbook {
+        val bytes = try {
+            source.use { it.readBytes() }
+        } catch (e: IOException) {
+            throw SpreadsheetException(SpreadsheetException.Reason.DAMAGED, "Workbook could not be read", e)
+        }
+        if (FileKinds.detect(bytes) == FileKind.XLSX && !endsWithDirectory(bytes)) {
+            throw SpreadsheetException(SpreadsheetException.Reason.DAMAGED, "Workbook is cut off")
+        }
+        return read(bytes)
+    }
+
+    /**
+     * A complete zip ends with its directory. The stream reader below never looks at it and takes a
+     * file cut between two parts for a complete one with fewer parts, that is a list without books.
+     */
+    private fun endsWithDirectory(bytes: ByteArray): Boolean =
+        (bytes.size - DIRECTORY_END.size downTo maxOf(0, bytes.size - DIRECTORY_END_REACH)).any { start ->
+            DIRECTORY_END.indices.all { bytes[start + it] == DIRECTORY_END[it] }
+        }
+
+    private val DIRECTORY_END = byteArrayOf(0x50, 0x4B, 0x05, 0x06)
+    /** The 22 bytes of the end record and the longest comment that may follow it. */
+    private const val DIRECTORY_END_REACH = 22 + 65_535
+
+    private fun read(bytes: ByteArray): Workbook {
         val parts = HashMap<String, ByteArray>()
         var sawExcelPart = false
         try {
-            ZipInputStream(input).use { zip ->
+            ZipInputStream(bytes.inputStream()).use { zip ->
                 generateSequence { zip.nextEntry }.forEach { entry ->
                     val name = entry.name.removePrefix("/")
                     if (name.startsWith("xl/")) sawExcelPart = true
@@ -60,7 +85,8 @@ object XlsxReader {
                 val target = targets[ref.relationshipId]?.let(::normalizeTarget)
                     ?: "xl/worksheets/sheet${index + 1}.xml"
                 val xml = parts[target] ?: parts.entries.firstOrNull { it.key.endsWith("/" + target.substringAfterLast('/')) }?.value
-                Sheet(ref.name, if (xml == null) emptyList() else parseSheet(xml, shared, styles, date1904))
+                    ?: throw SpreadsheetException(SpreadsheetException.Reason.DAMAGED, "$target is missing")
+                Sheet(ref.name, parseSheet(xml, shared, styles, date1904))
             }
             Workbook(sheets)
         } catch (e: XmlPullParserException) {

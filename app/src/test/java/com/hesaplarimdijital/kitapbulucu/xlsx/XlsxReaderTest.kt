@@ -180,6 +180,22 @@ class XlsxReaderTest {
     }
 
     @Test
+    fun noCutOfAWorkbookPassesForAShorterList() {
+        val written = XlsxWriter.write(listOf(SheetSpec("Babam", listOf("Kitap Adı", "Yazar"), (1..50).map { listOf("Kitap $it", "Yazar $it") })))
+        val shared = TestWorkbooks.workbook(TestWorkbooks.row(1, TestWorkbooks.shared("A1", 0)), sharedStrings = listOf("Kitap Adı"))
+        for (whole in listOf(written, shared)) {
+            for (cut in 4 until whole.size - 21) assertReason(SpreadsheetException.Reason.DAMAGED) { XlsxReader.read(whole.copyOf(cut).inputStream()) }
+            XlsxReader.read(whole.inputStream()) // and the whole file opens
+        }
+    }
+
+    @Test
+    fun aSheetWithoutItsPartIsReportedAsDamaged() {
+        val bytes = TestWorkbooks.edited(TestWorkbooks.workbook(TestWorkbooks.row(1, TestWorkbooks.inline("A1", "x")))) { name, xml -> if (name == "xl/worksheets/sheet1.xml") null else xml }
+        assertReason(SpreadsheetException.Reason.DAMAGED) { XlsxReader.read(bytes.inputStream()) }
+    }
+
+    @Test
     fun aZipWithoutAWorkbookIsNotASpreadsheet() {
         assertReason(SpreadsheetException.Reason.NOT_A_SPREADSHEET) { read("belge.zip") }
     }

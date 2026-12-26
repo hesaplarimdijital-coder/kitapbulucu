@@ -2,6 +2,7 @@ package com.hesaplarimdijital.kitapbulucu.xlsx
 
 import java.io.ByteArrayOutputStream
 import java.util.zip.ZipEntry
+import java.util.zip.ZipInputStream
 import java.util.zip.ZipOutputStream
 
 /** Builds the smallest .xlsx that holds a given sheet, for tests that need odd cells quickly. */
@@ -25,6 +26,19 @@ object TestWorkbooks {
                 sharedStrings.joinToString("") { "<si><t xml:space=\"preserve\">${escape(it)}</t></si>" } + "</sst>"
         }
         if (stylesXml != null) parts["xl/styles.xml"] = stylesXml
+        return zip(parts)
+    }
+
+    /** [bytes] with every part passed through [edit]; null leaves the part out. */
+    fun edited(bytes: ByteArray, edit: (String, String) -> String?): ByteArray {
+        val parts = LinkedHashMap<String, String>()
+        ZipInputStream(bytes.inputStream()).use { zip ->
+            generateSequence { zip.nextEntry }.forEach { entry -> edit(entry.name, zip.readBytes().toString(Charsets.UTF_8))?.let { parts[entry.name] = it } }
+        }
+        return zip(parts)
+    }
+
+    private fun zip(parts: Map<String, String>): ByteArray {
         val out = ByteArrayOutputStream()
         ZipOutputStream(out).use { zip ->
             for ((name, xml) in parts) {
