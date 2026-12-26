@@ -6,12 +6,12 @@ package com.hesaplarimdijital.kitapbulucu.text
  * author, a dedication goes to the note, volume numbers tell books apart.
  */
 object Cleaning {
-    const val SIGNED_WORD = "İMZALI"
     const val SIGNED_NOTE = "İmzalı"
 
     /** A genre tag that shares the last title segment with the signed marker stays in the title. */
     private val GENRE_TAGS = setOf("ŞİİR", "ŞİİRLER")
-    private val SIGNED = Regex("(?<![\\p{L}\\p{N}_])$SIGNED_WORD(?![\\p{L}\\p{N}_])")
+    /** The word also as typed without Turkish letters: "IMZALI", "imzali". */
+    private val SIGNED = Regex("(?<![\\p{L}\\p{N}_])[İI]MZAL[Iİ](?![\\p{L}\\p{N}_])")
     private val ROMAN = Regex("^(?=[ivxlc])(c{0,3})(xc|xl|l?x{0,3})(ix|iv|v?i{0,3})$")
     private val TRAILING_GROUP = Regex("^(.*?)\\s*\\(([^()]*)\\)$")
     private val DASH = Regex("\\s+[-–]\\s*|\\s*[-–]\\s+")
@@ -74,13 +74,17 @@ object Cleaning {
 
     /** booklib.fold: case, dotted and dotless i, circumflex and punctuation ignored. */
     fun fold(text: String): String {
-        val lowered = TurkishText.lower(TurkishText.squeeze(text))
+        val lowered = TurkishText.lower(TurkishText.squeeze(Fold.composed(text)))
             .replace('ı', 'i').replace('â', 'a').replace('î', 'i').replace('û', 'u').replace('ê', 'e').replace('ô', 'o')
         return TurkishText.squeeze(lowered.replace(Regex("[^\\p{L}\\p{N}_\\s]"), " "))
     }
 
-    /** Numbers and Roman numerals: the tokens that tell volumes and issues apart. */
-    fun isVolumeToken(token: String): Boolean = token.all(Char::isDigit) && token.isNotEmpty() || ROMAN.matches(token)
+    /** "Birinci Kitap" / "İkinci Kitap": two letters apart, but another volume. */
+    private val ORDINALS = setOf("birinci", "ikinci", "ucuncu", "dorduncu", "besinci", "altinci", "yedinci", "sekizinci", "dokuzuncu", "onuncu")
+
+    /** Numbers, Roman numerals, ordinals and single letters ("Ansiklopedi A"): the tokens that tell volumes and issues apart. */
+    fun isVolumeToken(token: String): Boolean = token.isNotEmpty() && token.all(Char::isDigit) ||
+        token.length == 1 && token[0].isLetter() || ROMAN.matches(token) || Fold.ascii(token) in ORDINALS
 
     /** True when two titles are the same words with different numbers (vol. 2 / vol. 3). */
     fun differsOnlyByNumber(a: String, b: String): Boolean {
