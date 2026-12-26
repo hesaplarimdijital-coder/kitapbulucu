@@ -154,4 +154,60 @@ class BookTableTest {
         assertFalse(Book("", note = "x").isBlank)
         assertFalse(Book("", extra = listOf("", "y")).isBlank)
     }
+
+    private fun sheet(vararg rows: List<String>) = Sheet("Liste", rows.toList())
+
+    /** [table] written and read again. */
+    private fun again(table: BookTable) = BookTable.parse(XlsxReader.read(XlsxWriter.write(listOf(table.toSheetSpec("Babam"))).inputStream()).sheets.single())!!.table
+
+    @Test
+    fun cellsBeyondTheHeaderAreKept() {
+        val table = BookTable.parse(sheet(listOf("Kitap Adı", "Yazar"), listOf("Kar", "X", "", "Ali'de ödünç"), listOf("Kum", "Y")))!!.table
+        assertEquals(listOf(""), table.extraHeaders) // the empty third column is not kept
+        assertEquals(listOf(listOf("Ali'de ödünç"), listOf("")), table.books.map { it.extra })
+        assertEquals(table.books, again(table).books)
+        // a mapped sheet without headers, the cell far below the rows the mapping screen looks at
+        val rows = (1..250).map { if (it == 230) listOf("Kitap $it", "Y", "ödünç") else listOf("Kitap $it", "Y") }
+        val mapped = BookTable.parse(Sheet("Eski", rows), ColumnMapping(-1, mapOf(0 to BookColumn.TITLE, 1 to BookColumn.AUTHOR)))!!.table
+        assertEquals(listOf("ödünç"), mapped.books[229].extra)
+    }
+
+    @Test
+    fun aBookWithHeaderWordsIsABook() {
+        val table = BookTable(listOf(Book("Kitap", "Yazar"), Book("Eser", "Ali", "Dolap"), Book("Kar", "X")))
+        assertEquals(table.books, again(table).books)
+        // typed in Excel without a count
+        assertEquals(listOf("Eser"), BookTable.parse(sheet(BookTable.HEADERS, listOf("Eser", "Ali", "Dolap")))!!.table.books.map { it.title })
+        // a repeated header is still left out, an unknown column's name with it
+        assertEquals(listOf("Kar"), BookTable.parse(sheet(listOf("KİTAP", "YAZAR", "DİL"), listOf("kitap", "yazar", "dil"), listOf("Kar", "X", "tr")))!!.table.books.map { it.title })
+    }
+
+    @Test
+    fun aDedicationInTheSignedColumnGoesToTheNote() {
+        val books = BookTable.parse(
+            sheet(
+                listOf("Kitap Adı", "Yazar", "İmzalı", "Not"),
+                listOf("a", "x", "Ayşe'ye imzalı", ""), listOf("b", "x", "Ali'ye", "Kapak yırtık"), listOf("c", "x", "Hayır", ""), listOf("d", "x", "-", ""), listOf("e", "x", "Evet", ""),
+            ),
+        )!!.table.books
+        assertEquals(listOf(true, true, false, false, true), books.map { it.signed })
+        assertEquals(listOf("Ayşe'ye imzalı", "Kapak yırtık; Ali'ye", "", "", ""), books.map { it.note })
+        assertEquals(books, again(BookTable(books)).books)
+    }
+
+    @Test
+    fun booksAboveTheHeaderSendTheSheetToMappingEvenWhenFew() {
+        assertNull(BookTable.parse(sheet(listOf("A KİTABI", "A YAZARI"), listOf("KİTAP", "YAZAR"), listOf("B KİTABI", "B YAZARI"))))
+    }
+
+    @Test
+    fun matchesTheHeadersPeopleWrite() {
+        val expected = mapOf(
+            BookColumn.TITLE to listOf("Kitap İsmi", "Eser Adı"), BookColumn.AUTHOR to listOf("Yazar Adı", "Yazarın Adı", "YAZAR ADI SOYADI"),
+            BookColumn.SHELF to listOf("Raf Kodu", "Raf Numarası", "Raf Adı"), BookColumn.COPIES to listOf("Adedi"),
+            BookColumn.PUBLISHER to listOf("Basımevi", "Yayın", "Yayınevi Adı"), BookColumn.YEAR to listOf("Basım Tarihi"),
+            BookColumn.ISBN to listOf("ISBN Numarası"), BookColumn.NOTE to listOf("Açıklamalar"),
+        )
+        for ((column, headers) in expected) for (header in headers) assertEquals(header, column, BookColumn.match(header))
+    }
 }
