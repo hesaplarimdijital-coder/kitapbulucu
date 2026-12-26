@@ -93,6 +93,18 @@ class ChangeApplierTest {
     }
 
     @Test
+    fun copiesAddedByOthersMeanwhileStay() {
+        val stale = sefil.copy(copies = 1) // the list on screen; the file has 2 by now
+        assertEquals(listOf(Outcome.REMOVED_SOME), outcomes(Change.Remove(Owner.DAD, stale)))
+        assertEquals(sefil.copy(copies = 1), books(Change.Remove(Owner.DAD, stale))[0])
+        assertEquals(2, books(Change.Remove(Owner.DAD, sefil.copy(copies = 5))).size) // fewer than thought: the row goes
+        val three = sefil.copy(copies = 3)
+        assertEquals(1, books(Change.Edit(Owner.DAD, three, three.copy(copies = 2)))[0].copies) // one less, whatever the count is now
+        assertEquals(4, books(Change.Edit(Owner.DAD, stale, stale.copy(copies = 3)))[0].copies)
+        assertEquals(1, books(Change.Edit(Owner.DAD, three, three.copy(copies = 1)))[0].copies) // never none
+    }
+
+    @Test
     fun aMoveIsAnAddThenARemove() {
         val target = ChangeApplier.apply(BookTable(emptyList()), listOf(Change.Add(Owner.ME, sefil)))
         assertEquals(listOf(sefil), target.table.books)

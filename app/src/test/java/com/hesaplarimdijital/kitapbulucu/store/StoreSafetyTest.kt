@@ -163,7 +163,6 @@ class StoreSafetyTest {
 
     // ------------------------------------------------------------------ other people's copies
 
-    @Ignore("fix-store stage B: S-5")
     @Test
     fun undoingAnAddLeavesTheCopyTheOtherPersonAdded() {
         val store = started(workbook(alfa))
@@ -174,7 +173,6 @@ class StoreSafetyTest {
         assertEquals(listOf(alfa, gama.copy(shelf = "")), fileBooks())
     }
 
-    @Ignore("fix-store stage B: S-5")
     @Test
     fun deletingABookLeavesTheCopiesAddedMeanwhile() {
         val store = started(workbook(alfa, beta))

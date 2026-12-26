@@ -18,6 +18,8 @@ import com.hesaplarimdijital.kitapbulucu.text.TurkishText
  *   neither is there the edited book is appended, so the user's work is not lost.
  * - Remove: the exact row, else the loose one, goes; when neither is there nothing happens
  *   and the change is reported as already gone.
+ * - Copies someone else added to a loose row meanwhile are theirs: a Remove takes out only as many
+ *   as the row had when it was made, and a changed count is applied as a difference.
  *
  * On the to-buy list ([BookList.WISHES]) a row is found by title and author alone, and an Add of
  * a wish that is already there changes nothing: wanting a book twice is wanting it once. Only a
@@ -25,7 +27,7 @@ import com.hesaplarimdijital.kitapbulucu.text.TurkishText
  */
 object ChangeApplier {
 
-    enum class Outcome { APPLIED, MERGED_INTO_EXISTING, EDITED_LOOSE_MATCH, ADDED_INSTEAD_OF_EDIT, ALREADY_GONE }
+    enum class Outcome { APPLIED, MERGED_INTO_EXISTING, EDITED_LOOSE_MATCH, ADDED_INSTEAD_OF_EDIT, ALREADY_GONE, REMOVED_SOME }
 
     class Note(val change: Change, val outcome: Outcome)
 
@@ -170,6 +172,11 @@ object ChangeApplier {
             }
             val loose = loose(before)
             if (loose >= 0) {
+                val row = books[loose]
+                if (row.copies > before.copies) {
+                    set(loose, row.copy(copies = row.copies - before.copies))
+                    return Outcome.REMOVED_SOME
+                }
                 removeAt(loose)
                 return Outcome.APPLIED
             }
@@ -188,12 +195,15 @@ object ChangeApplier {
         else -> book.copy(extra = List(columns) { "" })
     }
 
-    /** [current] with only the fields that differ between [before] and [after] replaced. */
+    /**
+     * [current] with only the fields that differ between [before] and [after] replaced. The count goes up or
+     * down by the difference (never below 1), so a copy added by someone else meanwhile stays counted.
+     */
     fun changedFields(current: Book, before: Book, after: Book): Book = current.copy(
         title = if (after.title != before.title) after.title else current.title,
         author = if (after.author != before.author) after.author else current.author,
         shelf = if (after.shelf != before.shelf) after.shelf else current.shelf,
-        copies = if (after.copies != before.copies) after.copies else current.copies,
+        copies = (current.copies + after.copies - before.copies).coerceAtLeast(1),
         signed = if (after.signed != before.signed) after.signed else current.signed,
         publisher = if (after.publisher != before.publisher) after.publisher else current.publisher,
         year = if (after.year != before.year) after.year else current.year,

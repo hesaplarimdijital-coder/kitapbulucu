@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Dosyaları okuma ve yazma: farklı uygulanan değişiklikler, kullanılamayan dosyanın nedeni -->
+    <string name="landed_removed_some">“%1$s” için bu arada başka kopya eklenmişti; yalnızca sizinki çıkarıldı.</string>
+</resources>

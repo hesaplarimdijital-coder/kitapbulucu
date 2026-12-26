@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Reading and writing the files: what did not go as made, and why a file cannot be used -->
+    <string name="landed_removed_some">Copies of “%1$s” had been added meanwhile; only yours was taken out.</string>
+</resources>
