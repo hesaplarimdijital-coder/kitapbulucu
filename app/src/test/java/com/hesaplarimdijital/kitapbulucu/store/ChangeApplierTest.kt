@@ -20,7 +20,7 @@ class ChangeApplierTest {
 
     @Test
     fun addAppendsOrRaisesTheCount() {
-        val fresh = Book("Kar Tanesi", "Orhan Pamir", "B4")
+        val fresh = Book("Kar Tanesi", "Orhan Pamir", "B4", extra = listOf("")) // shaped like the file, as the app adds it
         assertEquals(listOf(Outcome.APPLIED), outcomes(Change.Add(Owner.DAD, fresh)))
         assertEquals(table.books + fresh, books(Change.Add(Owner.DAD, fresh)))
 
@@ -53,7 +53,7 @@ class ChangeApplierTest {
 
     @Test
     fun editOfAVanishedRowAddsItBack() {
-        val gone = Book("Kar Tanesi", "Orhan Pamir", "B4")
+        val gone = Book("Kar Tanesi", "Orhan Pamir", "B4", extra = listOf("")) // shaped like the file, as the app adds it
         val edit = Change.Edit(Owner.DAD, gone, gone.copy(shelf = "B5"))
         assertEquals(listOf(Outcome.ADDED_INSTEAD_OF_EDIT), outcomes(edit))
         assertEquals(gone.copy(shelf = "B5"), books(edit).last())
@@ -83,7 +83,7 @@ class ChangeApplierTest {
 
     @Test
     fun changesApplyInOrderAndKeepExtraHeaders() {
-        val fresh = Book("Kar Tanesi", "Orhan Pamir", "B4")
+        val fresh = Book("Kar Tanesi", "Orhan Pamir", "B4", extra = listOf("")) // shaped like the file, as the app adds it
         val result = ChangeApplier.apply(
             table,
             listOf(Change.Add(Owner.DAD, fresh), Change.Edit(Owner.DAD, fresh, fresh.copy(shelf = "B5")), Change.Remove(Owner.DAD, sefil)),
@@ -130,5 +130,14 @@ class ChangeApplierTest {
         val twice = BookTable(listOf(sefil, sefil.copy(shelf = "B9")))
         val result = ChangeApplier.apply(twice, listOf(Change.Remove(Owner.DAD, sefil), Change.Add(Owner.DAD, sefil.copy(copies = 1))))
         assertEquals(listOf(sefil.copy(shelf = "B9", copies = 3)), result.table.books)
+    }
+
+    @Test
+    fun anAppendedBookTakesTheShapeOfTheFilesOwnColumns() {
+        val two = BookTable(emptyList(), listOf("Dil", "Fiyat"))
+        fun added(vararg cells: String) = ChangeApplier.apply(two, listOf(Change.Add(Owner.ME, Book("Kar Tanesi", extra = cells.toList())))).table.books.single().extra
+        assertEquals(listOf("tr", "10"), added("tr", "10"))
+        assertEquals(listOf("tr", ""), added("tr"))
+        assertEquals(listOf("", ""), added("7", "tr", "10")) // which heading each belonged to is unknown: none goes under a wrong one
     }
 }

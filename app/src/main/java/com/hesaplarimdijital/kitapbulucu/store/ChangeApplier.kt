@@ -11,6 +11,7 @@ import com.hesaplarimdijital.kitapbulucu.text.TurkishText
  * loosely (same title, author and signed mark, ignoring case, Turkish letters and spacing).
  *
  * - Add: a loose match already there gets the copies added to it; otherwise the book is appended.
+ *   An appended book takes the shape of this file's own columns ([fit]).
  * - Edit: the exact row, else the loose one, takes only the fields the user changed; when
  *   neither is there the edited book is appended, so the user's work is not lost.
  * - Remove: the exact row, else the loose one, goes; when neither is there nothing happens
@@ -28,7 +29,7 @@ object ChangeApplier {
     }
 
     fun apply(table: BookTable, changes: List<Change>): Result {
-        val rows = Rows(table.books)
+        val rows = Rows(table.books, table.extraHeaders.size)
         val notes = ArrayList<Note>(changes.size)
         for (change in changes) notes.add(Note(change, rows.apply(change)))
         return Result(BookTable(rows.books, table.extraHeaders), notes)
@@ -45,7 +46,7 @@ object ChangeApplier {
      * by position, so thousands of edits (a shelf renamed, titles fixed) find their rows at once;
      * after a removal shifts the positions, rows are looked for one by one again.
      */
-    internal class Rows(source: List<Book>) {
+    internal class Rows(source: List<Book>, private val extraColumns: Int? = null) {
         val books = ArrayList(source)
         private val ids = source.mapTo(ArrayList(source.size)) { identity(it) }
         private val counts = HashMap<String, Int>().apply { ids.forEach { put(it, getOrDefault(it, 0) + 1) } }
@@ -91,7 +92,7 @@ object ChangeApplier {
 
         private fun append(book: Book) {
             val id = identity(book)
-            books.add(book)
+            books.add(if (extraColumns == null) book else fit(book, extraColumns))
             ids.add(id)
             counts[id] = counts.getOrDefault(id, 0) + 1
             byId?.getOrPut(id) { ArrayList(1) }?.add(ids.size - 1)
@@ -163,6 +164,17 @@ object ChangeApplier {
             }
             return Outcome.ALREADY_GONE
         }
+    }
+
+    /**
+     * [book] with one cell per unknown column of the file it goes into; a row of another shape would not
+     * read back as written, and the file could not be written at all. Too few cells are filled up with blanks. With
+     * too many nobody knows which heading each belonged to, so none is put under a wrong one.
+     */
+    private fun fit(book: Book, columns: Int): Book = when {
+        book.extra.size == columns -> book
+        book.extra.size < columns -> book.copy(extra = book.extra + List(columns - book.extra.size) { "" })
+        else -> book.copy(extra = List(columns) { "" })
     }
 
     /** [current] with only the fields that differ between [before] and [after] replaced. */
