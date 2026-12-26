@@ -10,7 +10,6 @@ import androidx.activity.ComponentActivity
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
@@ -39,6 +38,7 @@ import com.hesaplarimdijital.kitapbulucu.ui.shelves.ShelfTarget
 import com.hesaplarimdijital.kitapbulucu.ui.theme.AppFonts
 import com.hesaplarimdijital.kitapbulucu.ui.theme.AppPalette
 import com.hesaplarimdijital.kitapbulucu.xlsx.XlsxWriter
+import desktopkit.DesktopKitRoot
 import desktopkit.settings.rememberDeskPreferences
 import desktopkit.shell.ShellNavigator
 import desktopkit.shell.WidthClass
@@ -65,7 +65,8 @@ class LibraryListFixture(private val compose: AndroidComposeTestRule<ActivitySce
         Book("Kalem %03d".format(it), "Deniz Yalın", if (it % 9 == 0) "" else "SALON-VITRIN-%02d".format(it % 7), copies = if (it == 5) 3 else 1, signed = it % 3 == 0, note = "Not")
     }
 
-    fun open(widthClass: WidthClass, input: InputMode, theme: ThemeMode = ThemeMode.Light, route: String = Routes.LIBRARY, shelf: ShelfTarget? = null) {
+    /** [root]: inside the kit's own root, as in MainActivity (it follows the Tab key and the last input). */
+    fun open(widthClass: WidthClass, input: InputMode, theme: ThemeMode = ThemeMode.Light, route: String = Routes.LIBRARY, shelf: ShelfTarget? = null, root: Boolean = false) {
         val documents = FakeDocuments()
         val links = FileLinks(context.getSharedPreferences("table-links", Context.MODE_PRIVATE))
         for ((owner, books) in mapOf(Owner.DAD to dadBooks, Owner.ME to myBooks)) {
@@ -77,19 +78,26 @@ class LibraryListFixture(private val compose: AndroidComposeTestRule<ActivitySce
         val settings = AppSettings(context.getSharedPreferences("table-app", Context.MODE_PRIVATE)).also { it.updateMe(Owner.ME) }
         compose.runOnUiThread { compose.activity.actionBar?.hide() }
         compose.setContent {
-            DesktopKitTheme(themeMode = theme, accent = AppPalette.Bordo, inputMode = input, fonts = AppFonts.desk, colors = { AppPalette.warm(it, AppPalette.Bordo) }) {
-                WindowWidth {
-                    Box(Modifier.fillMaxSize().background(DeskTheme.colors.background)) {
-                        val prefs = rememberDeskPreferences(accents = AppPalette.accents)
-                        val controller = rememberNavController()
-                        navigator = ShellNavigator(controller)
-                        LaunchedEffect(Unit) { if (route != Routes.SEARCH) navigator.navigate(route) }
-                        AppShell(prefs, widthClass, controller, store, settings, initialShelf = shelf)
+            val prefs = rememberDeskPreferences(accents = AppPalette.accents)
+            val controller = rememberNavController()
+            navigator = ShellNavigator(controller)
+            if (root) {
+                DesktopKitRoot(prefs, fonts = AppFonts.desk, colors = { AppPalette.warm(it, prefs.accent) }) { width ->
+                    AppShell(prefs, width, controller, store, settings, initialShelf = shelf)
+                }
+            } else {
+                DesktopKitTheme(themeMode = theme, accent = AppPalette.Bordo, inputMode = input, fonts = AppFonts.desk, colors = { AppPalette.warm(it, AppPalette.Bordo) }) {
+                    WindowWidth {
+                        Box(Modifier.fillMaxSize().background(DeskTheme.colors.background)) {
+                            AppShell(prefs, widthClass, controller, store, settings, initialShelf = shelf)
+                        }
                     }
                 }
             }
         }
         compose.waitForIdle()
+        // the shell's graph is there now
+        if (route != Routes.SEARCH) go(route)
     }
 
     fun go(route: String) {

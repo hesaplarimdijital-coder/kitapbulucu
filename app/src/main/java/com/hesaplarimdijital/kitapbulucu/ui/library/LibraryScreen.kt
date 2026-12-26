@@ -35,12 +35,14 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.onFocusedBoundsChanged
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.derivedStateOf
@@ -48,20 +50,38 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusDirection
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEvent
 import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.isAltPressed
+import androidx.compose.ui.input.key.isCtrlPressed
+import androidx.compose.ui.input.key.isMetaPressed
+import androidx.compose.ui.input.key.isShiftPressed
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.isCtrlPressed
+import androidx.compose.ui.input.pointer.isMetaPressed
+import androidx.compose.ui.input.pointer.isShiftPressed
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -71,6 +91,7 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.hesaplarimdijital.kitapbulucu.R
@@ -125,6 +146,9 @@ import desktopkit.components.DeskListRow
 import desktopkit.components.DeskCheckbox
 import desktopkit.components.MoreSheet
 import desktopkit.components.ActionGroup
+import desktopkit.components.MenuPopup
+import desktopkit.components.rememberMenuState
+import kotlinx.coroutines.launch
 
 /** One row of a library table: the book and where it sits in the file, for a stable key. */
 class LibraryRow(val owner: Owner, val position: Int, val book: Book)
@@ -133,8 +157,8 @@ class LibraryRow(val owner: Owner, val position: Int, val book: Book)
  * Every book of one list (S-20): MKE / Barış tabs and the + button for a new book.
  *
  * DeX and tablets: a dense table with sortable columns in Turkish order, a context menu per row
- * (edit, delete, move, put on a shelf, other books on the shelf, copy), F2 and Del on the
- * selected row. Phone: a two-line list, a tap opens the book's actions in a bottom sheet, a long
+ * (edit, delete, move, put on a shelf, other books on the shelf, copy), arrows, Enter, F2 and Del
+ * on the selected rows; a finger's tap on a row opens the same bottom sheet as on the phone. Phone: a two-line list, a tap opens the book's actions in a bottom sheet, a long
  * press starts selecting rows (the top bar turns into "N seçili"), "Kitap ekle" floats bottom right.
  */
 @Composable
@@ -185,7 +209,7 @@ fun LibraryScreen(
                 BookTable(rows, actions, onShelf, Modifier.weight(1f))
                 if (DeskTheme.inputMode == InputMode.Pointer) {
                     Text(
-                        stringResource(R.string.library_hint),
+                        stringResource(R.string.library_table_hint),
                         style = DeskTheme.type.labelSmall,
                         color = colors.textTertiary,
                         modifier = Modifier.padding(horizontal = dimens.pagePadding, vertical = dimens.gapS),
@@ -573,7 +597,7 @@ private fun SmallPill(text: String, onSelection: Boolean) {
     )
 }
 
-/** A book's details and everything that can be done with it, from a tap on its row (phone). */
+/** A book's details and everything that can be done with it, from a tap on its row. */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun BookSheet(row: LibraryRow, actions: BookActions, onShelf: ((Owner, String) -> Unit)?, onDismiss: () -> Unit) {
@@ -661,35 +685,182 @@ private fun FactText(text: String) {
 // ------------------------------------------------------------------------------------ DeX / tablet
 
 /**
- * The table itself, shared with the Shelves screen: sorting, selection, the row menu and the
- * F2 / Del keys while a row has the focus.
+ * The table itself, shared with the Shelves screen: sorting, selection, the row menu and the keys.
+ *
+ * The kit's rows do not take the focus on a click, and its arrow keys move only the focus, not the
+ * selection. So the keys are handled here, on the app's own selection ([TableMarks]): a [FocusSpot]
+ * beside the table takes the focus on every click (and when Tab reaches a row), and what is marked
+ * on screen is what the arrows go on from and what Enter, F2, Del and the menu act on.
  */
 @Composable
 fun BookTable(rows: List<LibraryRow>, actions: BookActions, onShelf: ((Owner, String) -> Unit)?, modifier: Modifier = Modifier) {
-    val resources = LocalContext.current.resources
-    val clipboard = LocalClipboardManager.current
     // the column by its name (null: the file's order): the narrow table shows fewer columns
     var sortColumn by rememberSaveable { mutableStateOf<String?>(null) }
     var ascending by rememberSaveable { mutableStateOf(true) }
-    // the other person's list starts from its top
-    val listState = key(rows.firstOrNull()?.owner) { rememberLazyListState() }
-    var selected by remember { mutableStateOf<Int?>(null) }
-    // several rows (Ctrl/Shift click, Ctrl+A; on touch the "Seç" mode) for "Rafa koy…"
-    var selection by remember { mutableStateOf<Set<Any>>(emptySet()) }
-    var picking by remember { mutableStateOf(false) }
-    LaunchedEffect(rows) {
-        selection = emptySet()
-        selected = null
-    }
-    val touch = DeskTheme.inputMode == InputMode.Touch
     val sorted = remember(rows, sortColumn, ascending) {
         BookColumn.entries.firstOrNull { it.name == sortColumn }?.let { sortRowsBy(rows, it, ascending) } ?: rows
     }
+    // the other person's list is a table of its own: it starts from its top, nothing marked
+    key(rows.firstOrNull()?.owner) {
+        SortedTable(sorted, rows, actions, onShelf, sortColumn, ascending, modifier) { column, up ->
+            sortColumn = column
+            ascending = up
+        }
+    }
+}
+
+@Composable
+private fun SortedTable(
+    sorted: List<LibraryRow>,
+    /** The same rows in the file's order: they change with the list, not with the sort order. */
+    source: List<LibraryRow>,
+    actions: BookActions,
+    onShelf: ((Owner, String) -> Unit)?,
+    sortColumn: String?,
+    ascending: Boolean,
+    modifier: Modifier,
+    onSort: (column: String, ascending: Boolean) -> Unit,
+) {
+    val resources = LocalContext.current.resources
+    val clipboard = LocalClipboardManager.current
+    val scope = rememberCoroutineScope()
+    val listState = rememberLazyListState()
+    // the marked rows; a change of the list ends the selection, for a key may name another book then
+    var marks by remember(source) { mutableStateOf(TableMarks()) }
+    // on touch the "Seç" mode: taps tick rows
+    var picking by remember { mutableStateOf(false) }
+    var sheet by remember { mutableStateOf<LibraryRow?>(null) }
+    val touch = DeskTheme.inputMode == InputMode.Touch
+    val order = remember(sorted) { sorted.map(::rowKey) }
+    val hand = remember { TablePointer() }
+    val spot = remember { FocusSpot() }
+    val header = remember { FocusSpot() }
+    val keys = remember { TableKeys() }
+    val menu = rememberMenuState()
+    val focusManager = LocalFocusManager.current
+
+    /** The marked rows as they are now: two quick keys come before the screen is drawn again. */
+    fun markedRows() = if (marks.keys.isEmpty()) emptyList() else sorted.filter { rowKey(it) in marks.keys }
+    fun editMarked() = markedRows().singleOrNull()?.let { actions.edit(it.owner, it.book) }
+    val chosen = remember(sorted, marks) { markedRows() }
+
+    fun place(books: List<LibraryRow>) = books.groupBy { it.owner }.forEach { (owner, list) -> actions.placeOnShelf(owner, list.map { it.book }) }
+    fun delete(books: List<LibraryRow>) = books.groupBy { it.owner }.forEach { (owner, list) -> actions.deleteMany(owner, list.map { it.book }) }
+
+    /** What the menu of [row] offers: with several rows marked, [row] among them, only what works on all of them. */
+    fun menuOf(row: LibraryRow): List<MenuEntry> {
+        val many = chosen.takeIf { it.size > 1 && rowKey(row) in marks.keys }
+        val copy = MenuEntry.Item(
+            resources.getString(R.string.action_copy),
+            { clipboard.setText(AnnotatedString((many ?: listOf(row)).joinToString("\n") { copyText(resources, it) })) },
+        )
+        if (many != null) {
+            return listOf(
+                MenuEntry.Item(resources.getString(R.string.action_place_many, many.size), { place(many) }),
+                MenuEntry.Item(resources.getString(R.string.action_delete_many, many.size), { delete(many) }, shortcut = "Del", destructive = true),
+                MenuEntry.Separator,
+                copy,
+            )
+        }
+        return listOfNotNull(
+            MenuEntry.Item(resources.getString(R.string.action_edit), { actions.edit(row.owner, row.book) }, shortcut = "F2"),
+            MenuEntry.Item(resources.getString(R.string.action_delete), { actions.delete(row.owner, row.book) }, shortcut = "Del", destructive = true),
+            MenuEntry.Item(resources.getString(R.string.action_move), { actions.move(row.owner, row.book) }),
+            MenuEntry.Item(resources.getString(R.string.action_place), { actions.placeOnShelf(row.owner, listOf(row.book)) }),
+            if (onShelf != null && row.book.shelf.isNotBlank()) {
+                MenuEntry.Item(resources.getString(R.string.action_shelf_books), { onShelf(row.owner, row.book.shelf) })
+            } else {
+                null
+            },
+            MenuEntry.Separator,
+            copy,
+        )
+    }
+
+    /** A key moves the marks; the row the arrows are on then is scrolled into view. */
+    fun mark(next: TableMarks) {
+        marks = next
+        val at = order.indexOf(next.cursor)
+        if (at < 0) return
+        keys.last = at
+        keys.follow = true
+        scope.launch { listState.reveal(at) }
+    }
+
+    /** Moves the mark by [delta] rows, or to an end with [to]; with Shift the marks grow from where they started. */
+    fun step(shift: Boolean, delta: Int = 0, to: Int? = null) {
+        val from = order.indexOf(marks.cursor)
+        val index = when {
+            to != null -> to
+            from >= 0 -> from + delta
+            // nothing marked: the arrows go on where the mark was (a deleted book), if that is in view, else at the top row
+            else -> {
+                val inView = listState.layoutInfo.visibleItemsInfo.filter { it.offset >= 0 }.map { it.index }
+                keys.last?.takeIf { it in inView } ?: inView.firstOrNull() ?: 0
+            }
+        }
+        mark(if (shift) marks.extendTo(order, index) else marks.moveTo(order, index))
+    }
+
+    fun openMenu() {
+        val at = order.indexOf(marks.cursor?.takeIf { it in marks.keys } ?: marks.keys.firstOrNull() ?: return)
+        if (at < 0) return
+        scope.launch {
+            listState.reveal(at)
+            val info = listState.layoutInfo
+            val row = info.visibleItemsInfo.firstOrNull { it.index == at } ?: return@launch
+            keys.menuRow = sorted.getOrNull(at)
+            menu.open(IntOffset(hand.inset, info.beforeContentPadding + row.offset + row.size))
+        }
+    }
+
+    fun onKey(event: KeyEvent): Boolean {
+        if (!spot.focused) return false
+        val command = event.isCtrlPressed || event.isMetaPressed
+        if (event.isAltPressed) return false
+        val enter = event.key == Key.Enter || event.key == Key.NumPadEnter
+        val first = event.nativeKeyEvent.repeatCount == 0
+        if (enter && !command && !event.isShiftPressed) {
+            // on the way up, as a button: held down, the key would go on into the form and save it
+            if (event.type == KeyEventType.KeyDown) {
+                if (first) keys.enterDown = true
+            } else if (keys.enterDown) {
+                keys.enterDown = false
+                editMarked()
+            }
+            return true
+        }
+        if (event.type != KeyEventType.KeyDown) return false
+        val shift = event.isShiftPressed
+        val page = listState.layoutInfo.visibleItemsInfo.size.coerceAtLeast(3) - 2
+        when (event.key) {
+            Key.DirectionDown -> step(shift, 1)
+            Key.DirectionUp -> step(shift, -1)
+            Key.PageDown -> step(shift, page)
+            Key.PageUp -> step(shift, -page)
+            Key.MoveHome -> step(shift, to = 0)
+            Key.MoveEnd -> step(shift, to = order.lastIndex)
+            // rows have nothing to the left or right; the focus would jump to the sidebar or a heading
+            Key.DirectionLeft, Key.DirectionRight -> Unit
+            Key.A -> if (command && !shift) marks = marks.all(order) else return false
+            Key.Escape -> if (marks.keys.isNotEmpty()) marks = TableMarks() else return false
+            Key.F2 -> if (first) editMarked()
+            Key.Delete, Key.Backspace -> if (command) return false else if (first) delete(markedRows())
+            Key.Menu -> openMenu()
+            Key.F10 -> if (shift) openMenu() else return false
+            Key.Tab -> {
+                // back to the headings; forwards the focus goes on past the table by itself
+                if (!shift || command) return false
+                header.take()
+                if (!focusManager.moveFocus(FocusDirection.Next)) spot.take()
+            }
+            else -> return false
+        }
+        return true
+    }
+
     BoxWithConstraints(modifier.fillMaxWidth()) {
-        val narrow = maxWidth < 640.dp
-        val shown = rememberColumns(narrow)
-        val selectedRow = sorted.firstOrNull { it.position == selected }
-        val chosen = sorted.filter { rowKey(it) in selection }
+        val shown = rememberColumns(narrow = maxWidth < 640.dp)
         Column(Modifier.fillMaxSize()) {
         AnimatedVisibility(
             chosen.size > 1 || touch,
@@ -702,70 +873,98 @@ fun BookTable(rows: List<LibraryRow>, actions: BookActions, onShelf: ((Owner, St
                 showPick = touch,
                 onPick = {
                     picking = !picking
-                    if (!picking) selection = emptySet()
+                    if (!picking) marks = TableMarks()
                 },
-                onPlace = { chosen.groupBy { it.owner }.forEach { (owner, list) -> actions.placeOnShelf(owner, list.map { it.book }) } },
+                onPlace = { place(chosen) },
                 onClear = {
-                    selection = emptySet()
+                    marks = TableMarks()
                     picking = false
                 },
             )
         }
+        val pagePadding = with(LocalDensity.current) { DeskTheme.dimens.pagePadding.roundToPx() }
+        SideEffect { hand.inset = pagePadding }
         Box(
-            Modifier.fillMaxSize().onPreviewKeyEvent { event ->
-                if (event.type != KeyEventType.KeyDown || selectedRow == null) return@onPreviewKeyEvent false
-                when (event.key) {
-                    Key.F2 -> { actions.edit(selectedRow.owner, selectedRow.book); true }
-                    Key.Delete, Key.Backspace -> { actions.delete(selectedRow.owner, selectedRow.book); true }
-                    else -> false
+            Modifier
+                .fillMaxSize()
+                .onGloballyPositioned { hand.table = it }
+                .onPreviewKeyEvent(::onKey)
+                .pointerInput(listState) {
+                    awaitPointerEventScope {
+                        while (true) {
+                            // before the table sees it: its click comes after the release
+                            val event = awaitPointerEvent(PointerEventPass.Initial)
+                            if (hand.see(event, listState)) spot.take()
+                        }
+                    }
                 }
-            },
+                // Tab brought the focus to one of the kit's rows: it goes on to the spot, with that row marked
+                .onFocusedBoundsChanged { focused ->
+                    val key = focused?.let { hand.rowOf(it, listState) }
+                    if (key != null && !hand.dragging) scope.launch {
+                        // the focus is still on its way to the row while this is called
+                        withFrameNanos { }
+                        if (spot.focused) return@launch
+                        if (marks.keys.isEmpty()) mark(TableMarks.only(key)) else mark(marks)
+                        spot.take()
+                    }
+                },
         ) {
+            FocusStop(header)
             DenseTable(
                 columns = shown,
                 rows = sorted,
                 state = listState,
                 key = ::rowKey,
-                onRowClick = { row, _ -> selected = row.position },
-                selectedKeys = selection,
-                onSelectionChange = { keys ->
-                    selection = keys
-                    if (keys.size == 1) selected = sorted.firstOrNull { rowKey(it) in keys }?.position
+                onRowClick = { row, _ ->
+                    val key = rowKey(row)
+                    if (hand.isFinger ?: touch) {
+                        sheet = row
+                    } else {
+                        marks = TableMarks.only(key)
+                        if (hand.isSecondClick(key)) actions.edit(row.owner, row.book)
+                    }
+                    hand.clicked()
+                },
+                selectedKeys = marks.keys,
+                onSelectionChange = { now ->
+                    marks = marks.pointed(order, now, hand.pressed, shift = hand.shift && !picking, command = hand.command, dragging = hand.dragging)
+                    order.indexOf(marks.cursor).takeIf { it >= 0 }?.let { keys.last = it }
+                    keys.follow = false
+                    if (!hand.dragging) spot.take()
                 },
                 toggleOnClick = picking,
                 sort = shown.indexOfFirst { it.id == sortColumn }.takeIf { it >= 0 }?.let { TableSort(it, ascending) },
                 onSortChange = {
-                    sortColumn = shown[it.column].id
-                    ascending = it.ascending
+                    onSort(shown[it.column].id, it.ascending)
+                    keys.last = null
+                    keys.follow = false
                     // the list would stay with the book that was on top, wherever the new order puts it
                     listState.requestScrollToItem(0)
                 },
-                rowMenu = { row, _ ->
-                    selected = row.position
-                    // the kit keeps the selection when the menu opens on a selected row
-                    val many = sorted.filter { rowKey(it) in selection }.takeIf { rowKey(row) in selection && it.size > 1 }
-                    listOfNotNull(
-                        MenuEntry.Item(resources.getString(R.string.action_edit), { actions.edit(row.owner, row.book) }, shortcut = "F2"),
-                        MenuEntry.Item(resources.getString(R.string.action_delete), { actions.delete(row.owner, row.book) }, shortcut = "Del", destructive = true),
-                        MenuEntry.Item(resources.getString(R.string.action_move), { actions.move(row.owner, row.book) }),
-                        if (many != null) {
-                            MenuEntry.Item(resources.getString(R.string.action_place_many, many.size), { many.groupBy { it.owner }.forEach { (owner, list) -> actions.placeOnShelf(owner, list.map { it.book }) } })
-                        } else {
-                            MenuEntry.Item(resources.getString(R.string.action_place), { actions.placeOnShelf(row.owner, listOf(row.book)) })
-                        },
-                        if (onShelf != null && row.book.shelf.isNotBlank()) {
-                            MenuEntry.Item(resources.getString(R.string.action_shelf_books), { onShelf(row.owner, row.book.shelf) })
-                        } else {
-                            null
-                        },
-                        MenuEntry.Separator,
-                        MenuEntry.Item(resources.getString(R.string.action_copy), { clipboard.setText(AnnotatedString(copyText(resources, row))) }),
-                    )
-                },
+                rowMenu = { row, _ -> menuOf(row) },
             )
+            FocusStop(spot) { keys.enterDown = false }
+            // the Menu key: the same menu, under the marked row (the kit opens its own only on a focused row)
+            key(menu.generation) {
+                MenuPopup(
+                    visible = menu.isOpen,
+                    onDismiss = menu::close,
+                    entries = if (menu.isOpen) keys.menuRow?.let(::menuOf).orEmpty() else emptyList(),
+                    offset = menu.offset ?: IntOffset.Zero,
+                )
+            }
         }
         }
     }
+    // the selection bar takes its place from the rows: the row a key has just marked stays in view
+    val markedAt by rememberUpdatedState { order.indexOf(marks.cursor) }
+    LaunchedEffect(listState) {
+        snapshotFlow { listState.layoutInfo.viewportSize.height }.collect {
+            if (keys.follow) markedAt().takeIf { it >= 0 }?.let { at -> listState.reveal(at) }
+        }
+    }
+    sheet?.let { row -> BookSheet(row, actions, onShelf, onDismiss = { sheet = null }) }
 }
 
 /**
@@ -800,7 +999,7 @@ private fun rememberColumns(narrow: Boolean): List<TableColumn<LibraryRow>> {
     // a shelf code may have 16 characters ("SALON-VITRIN-01"): it gets the room where there is some
     val shelfWidth = if (!narrow && currentWidthClass() >= WidthClass.Expanded) 150.dp else 84.dp
     return remember(yes, titleStyle, shelfWidth, narrow) {
-        listOf(
+        listOf<TableColumn<LibraryRow>>(
             TableColumn(BookColumn.TITLE.header, id = BookColumn.TITLE.name, width = ColumnWidth.Weight(3f), textStyle = titleStyle) { it.book.title },
             TableColumn(BookColumn.AUTHOR.header, id = BookColumn.AUTHOR.name, width = ColumnWidth.Weight(2f)) { it.book.author },
             TableColumn(BookColumn.SHELF.header, id = BookColumn.SHELF.name, width = ColumnWidth.Fixed(shelfWidth), mono = true) { it.book.shelf },
