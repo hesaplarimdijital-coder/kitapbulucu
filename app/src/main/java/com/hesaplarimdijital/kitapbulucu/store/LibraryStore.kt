@@ -553,7 +553,8 @@ class LibraryStore(
         val before = state(owner)
         if (!quietPass || before.table == null) update(before.copy(status = LoadStatus.LOADING, displayName = before.displayName ?: link.displayName))
         val knownHash = hashes[owner]
-        val outcome = withContext(io) { fetch(owner, link, knownHash) }
+        val hadRows = hadRows(owner)
+        val outcome = withContext(io) { fetch(owner, link, knownHash, hadRows) }
         val now = clock()
         when (outcome) {
             is Fetched.Failed -> update(state(owner).copy(status = LoadStatus.FAILED, failure = outcome.failure))
@@ -623,12 +624,13 @@ class LibraryStore(
     private class FoundWishes(val sheet: Sheet?, val table: BookTable, val blocked: WishesBlocked?)
 
     /** On the IO thread: the bytes, their hash, and the parsed table when the bytes are new. */
-    private fun fetch(owner: Owner, link: FileLinks.Link, knownHash: String?): Fetched {
+    private fun fetch(owner: Owner, link: FileLinks.Link, knownHash: String?, hadRows: Boolean): Fetched {
         val bytes = try {
             documents.readBytes(link.uri)
         } catch (e: DocumentException) {
             return Fetched.Failed(loadFailure(e))
         }
+        if (bytes.isEmpty() && hadRows) return Fetched.Failed(LoadFailure.DAMAGED)
         val info = documents.info(link.uri)
         val hash = LibraryCache.hashOf(bytes)
         if (hash == knownHash) return Fetched.Unchanged(hash, info)
@@ -722,7 +724,8 @@ class LibraryStore(
         val before = state(owner)
         update(before.copy(status = LoadStatus.LOADING, displayName = before.displayName ?: link.displayName, pendingChanges = changes.size))
         val now = clock()
-        val outcome = withContext(io) { commit(owner, link, changes, now) }
+        val hadRows = hadRows(owner)
+        val outcome = withContext(io) { commit(owner, link, changes, now, hadRows) }
         when (outcome) {
             is Written.Failed -> {
                 val current = state(owner)
@@ -765,13 +768,14 @@ class LibraryStore(
     }
 
     /** On the IO thread. */
-    private fun commit(owner: Owner, link: FileLinks.Link, changes: List<Change>, now: Long): Written {
+    private fun commit(owner: Owner, link: FileLinks.Link, changes: List<Change>, now: Long, hadRows: Boolean): Written {
         // 1. the file as it is right now
         val original = try {
             documents.readBytes(link.uri)
         } catch (e: DocumentException) {
             return Written.Failed(WriteFailure.CANNOT_READ, loadFailure(e))
         }
+        if (original.isEmpty() && hadRows) return Written.Failed(WriteFailure.CANNOT_READ, LoadFailure.DAMAGED)
         val info = documents.info(link.uri)
         when (FileKinds.detect(original)) {
             FileKind.XLSX -> Unit
@@ -881,6 +885,13 @@ class LibraryStore(
         if (!sameRows(baseTables[owner], table)) baseTables[owner] = table
         if (!sameRows(baseWishes[owner], wishes)) baseWishes[owner] = wishes
     }
+
+    /**
+     * True when books or wishes were read from [owner]'s file before. A document with nothing in it is then
+     * not a new list but one that lost its content (a write cut short, a sync gone wrong), and must not be
+     * taken for an empty one: the next change would be written as the whole list. Only the backups help.
+     */
+    private fun hadRows(owner: Owner): Boolean = listOf(baseTables[owner], baseWishes[owner]).any { it != null && it.books.isNotEmpty() }
 
     /** The file's table with the pending changes applied: what the screens show. */
     private fun shown(owner: Owner): BookTable? = ChangeApplier.preview(baseTables[owner], pending.forOwner(owner).filter { it.list == BookList.LIBRARY })

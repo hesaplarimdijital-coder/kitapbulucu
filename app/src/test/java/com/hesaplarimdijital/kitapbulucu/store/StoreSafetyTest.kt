@@ -7,6 +7,7 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.hesaplarimdijital.kitapbulucu.model.Book
 import com.hesaplarimdijital.kitapbulucu.model.BookTable
 import com.hesaplarimdijital.kitapbulucu.model.Owner
+import com.hesaplarimdijital.kitapbulucu.model.Wishes
 import com.hesaplarimdijital.kitapbulucu.xlsx.SheetSpec
 import com.hesaplarimdijital.kitapbulucu.xlsx.XlsxReader
 import com.hesaplarimdijital.kitapbulucu.xlsx.XlsxWriter
@@ -135,7 +136,6 @@ class StoreSafetyTest {
 
     // ------------------------------------------------------------------ a document that lost its content
 
-    @Ignore("fix-store stage B: S-3")
     @Test
     fun anEmptiedDocumentIsNotTakenForANewList() {
         val store = started(workbook(alfa, beta))
@@ -146,6 +146,19 @@ class StoreSafetyTest {
         assertEquals(0, docs.bytes.getValue(dadUri).size) // nothing was written over it
         assertEquals(listOf(alfa, beta, gama), store.state(Owner.DAD).table!!.books)
         assertEquals(1, store.pendingChanges(Owner.DAD).size)
+    }
+
+    @Test
+    fun anEmptiedDocumentKeepsItsWishesToo() {
+        val wish = Book("Deniz Feneri", "Ferit Ağaoğlu")
+        val store = started(XlsxWriter.write(listOf(BookTable(emptyList()).toSheetSpec("Babam"), Wishes.toSheetSpec(BookTable(listOf(wish)), "Alınacaklar")!!)))
+        docs.infos[dadUri] = DocumentInfo("Babam", null, null) // no ".xlsx" to go by either
+        docs.bytes[dadUri] = ByteArray(0)
+        store.refresh()
+        assertEquals(LoadFailure.DAMAGED, store.state(Owner.DAD).failure)
+        store.submit(Change.Add(Owner.DAD, gama))
+        assertEquals(0, docs.bytes.getValue(dadUri).size)
+        assertEquals(listOf(wish), store.state(Owner.DAD).wishes!!.books)
     }
 
     // ------------------------------------------------------------------ other people's copies
