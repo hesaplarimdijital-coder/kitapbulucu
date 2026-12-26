@@ -509,6 +509,26 @@ class WishesStoreTest {
         assertEquals(listOf(snow), wishes(fresh).books)
     }
 
+    @Test
+    fun wishesFromBeforeATextFileWasLinkedWaitForAWorkbook() {
+        links().clear(Owner.ME)
+        val store = store()
+        store.start()
+        store.submit(add(snow)) // no file yet: it waits, as a book would
+        val csv = Uri.parse("content://test/Benim.csv")
+        documents.bytes[csv] = "Kitap Adı;Yazar\nSessiz Harita;Leyla Umut\n".toByteArray()
+        store.relink(Owner.ME, csv, "Benim.csv")
+        assertEquals(WishesBlocked.NOT_XLSX, store.state(Owner.ME).wishesBlocked)
+        assertEquals(1, store.state(Owner.ME).bookCount) // the list is read all the same
+        store.submit(Change.Add(Owner.ME, sea))
+        assertEquals(WriteFailure.NOT_XLSX, store.state(Owner.ME).writeFailure)
+        assertFalse(store.submit(add(sea)))
+        store.relink(Owner.ME, meUri, "Benim.xlsx")
+        assertEquals(myBooks + sea, books())
+        assertEquals(listOf(snow), wishes().books)
+        assertEquals(0, store.pendingChanges(Owner.ME).size)
+    }
+
     // ------------------------------------------------------------------ failures, restarts, backups
 
     @Test

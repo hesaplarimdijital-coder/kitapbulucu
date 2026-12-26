@@ -734,6 +734,7 @@ class LibraryStore(
                         failure = failure ?: current.failure,
                         writeFailure = outcome.failure,
                         pendingChanges = changes.size,
+                        wishesBlocked = if (outcome.failure == WriteFailure.NOT_XLSX) WishesBlocked.NOT_XLSX else current.wishesBlocked,
                     ),
                 )
             }
