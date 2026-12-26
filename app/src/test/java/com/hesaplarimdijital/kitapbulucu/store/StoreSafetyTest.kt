@@ -184,13 +184,26 @@ class StoreSafetyTest {
 
     // ------------------------------------------------------------------ links
 
-    @Ignore("fix-store stage B: S-6")
     @Test
     fun oneFileCannotBeBothLists() {
         val store = started(workbook(alfa, beta))
-        store.relink(Owner.ME, dadUri, "Babam.xlsx")
+        assertFalse(store.relink(Owner.ME, dadUri, "Babam.xlsx"))
         assertNull(links().link(Owner.ME))
         assertEquals(LoadStatus.NOT_LINKED, store.state(Owner.ME).status)
+        var created: Boolean? = null
+        store.createEmpty(Owner.ME, dadUri) { created = it }
+        assertEquals(false, created)
+        assertEquals(listOf(alfa, beta), fileBooks()) // not emptied for a new list
+    }
+
+    @Test
+    fun oneFileLinkedAsBothListsByAnOlderVersionTakesNoMoves() {
+        links().set(Owner.ME, dadUri, "Babam.xlsx")
+        val store = started(workbook(alfa, beta))
+        assertFalse(store.submitAll(moved(Owner.DAD, alfa, Owner.ME), "taşı"))
+        assertNull(store.lastStep.value)
+        assertEquals(listOf(alfa, beta), fileBooks())
+        assertTrue(store.submit(Change.Remove(Owner.DAD, alfa))) // one list at a time is fine
     }
 
     @Ignore("fix-store stage B: S-17")

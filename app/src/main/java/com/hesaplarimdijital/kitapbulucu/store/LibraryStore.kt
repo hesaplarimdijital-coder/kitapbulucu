@@ -155,11 +155,13 @@ class LibraryStore(
      * [onUndo] runs when the step is undone, for state kept outside the files (the shelf list).
      *
      * False when nothing was recorded: one of the changes is for a to-buy list that cannot be
-     * changed now ([LibraryState.wishesBlocked]). The whole step is refused then, not a part of it.
+     * changed now ([LibraryState.wishesBlocked]), or a move between two lists that are the same file. The whole step is refused then, not a part of it.
      */
     fun submitAll(changes: List<Change>, label: String? = null, onUndo: (() -> Unit)? = null): Boolean {
         if (changes.isEmpty()) return true
         if (changes.any(::isRefused)) return false
+        // linked by an older version: see [relink]
+        if (links.link(Owner.DAD)?.uri.let { it != null && it == links.link(Owner.ME)?.uri } && changes.any { it is Change.Add } && changes.distinctBy { it.owner }.size > 1) return false
         val now = clock()
         var tidy = changes.map { change ->
             when (change) {
@@ -325,7 +327,12 @@ class LibraryStore(
 
     // ------------------------------------------------------------------ links
 
-    fun relink(owner: Owner, uri: Uri, displayName: String?) {
+    /**
+     * Links [owner]'s list to the document [uri]. False, and nothing changes, when it is the other
+     * list's file already: a book moved between the two would be added to and then removed from the same row.
+     */
+    fun relink(owner: Owner, uri: Uri, displayName: String?): Boolean {
+        if (isOtherList(owner, uri)) return false
         documents.keepPermission(uri)
         links.set(owner, uri, displayName)
         links.setSheetName(owner, null)
@@ -337,7 +344,10 @@ class LibraryStore(
         baseWishes.remove(owner)
         update(LibraryState(owner, LoadStatus.LOADING, displayName = displayName, pendingChanges = pending.forOwner(owner).size))
         refresh()
+        return true
     }
+
+    private fun isOtherList(owner: Owner, uri: Uri): Boolean = Owner.entries.any { it != owner && links.link(it)?.uri == uri }
 
     fun unlink(owner: Owner) {
         links.clear(owner)
@@ -374,6 +384,7 @@ class LibraryStore(
      * [onResult] gets false when the document could not be written.
      */
     fun createEmpty(owner: Owner, uri: Uri, onResult: (Boolean) -> Unit = {}) {
+        if (isOtherList(owner, uri)) return onResult(false) // an existing file can be picked too, and this would empty it
         scope.launch {
             val bytes = XlsxWriter.write(listOf(BookTable(emptyList()).toSheetSpec(owner.label)))
             val written = withContext(io) {
@@ -384,8 +395,7 @@ class LibraryStore(
                     false
                 }
             }
-            if (written) relink(owner, uri, null)
-            onResult(written)
+            onResult(written && relink(owner, uri, null))
         }
     }
 
