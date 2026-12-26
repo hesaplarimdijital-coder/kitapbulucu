@@ -531,7 +531,7 @@ private fun PhoneBookRow(
 }
 
 /** Book titles in Literata, as on the search screen (Draft A). */
-private val TitleStyle = TextStyle(fontFamily = AppFonts.Literata, fontWeight = FontWeight.Bold, fontSize = 17.sp, lineHeight = 22.sp)
+internal val TitleStyle = TextStyle(fontFamily = AppFonts.Literata, fontWeight = FontWeight.Bold, fontSize = 17.sp, lineHeight = 22.sp)
 
 /** Shelf codes: bold, mono, accent, 20 sp as in the search results (S-30). */
 private val ShelfStyle = TextStyle(fontFamily = FontFamily.Monospace, fontWeight = FontWeight.Bold, fontSize = 20.sp, lineHeight = 24.sp)
@@ -620,7 +620,7 @@ private fun BookSheet(row: LibraryRow, actions: BookActions, onShelf: ((Owner, S
 
 /** One action of the book's sheet: the kit's list row with an icon, no divider. */
 @Composable
-private fun SheetRow(label: String, icon: ImageVector, tint: Color = DeskTheme.colors.textSecondary, onClick: () -> Unit) {
+internal fun SheetRow(label: String, icon: ImageVector, tint: Color = DeskTheme.colors.textSecondary, onClick: () -> Unit) {
     DeskListRow(label, leading = icon, leadingTint = tint, divider = false, onClick = onClick)
 }
 
@@ -796,7 +796,7 @@ private fun copyText(resources: android.content.res.Resources, row: LibraryRow):
 }
 
 @Composable
-private fun Message(text: String) {
+internal fun Message(text: String) {
     Text(
         text,
         style = DeskTheme.type.body,

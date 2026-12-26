@@ -68,6 +68,7 @@ class MainActivity : ComponentActivity() {
             // every Ctrl+K puts the cursor in the search field again, even when the search screen is already open
             var searchFocus by remember { mutableIntStateOf(0) }
             var addFocus by remember { mutableIntStateOf(0) }
+            var wishFocus by remember { mutableIntStateOf(0) }
             var mergeFocus by remember { mutableIntStateOf(0) }
             var openFile by remember { mutableIntStateOf(0) }
             perform = { id ->
@@ -76,6 +77,7 @@ class MainActivity : ComponentActivity() {
                     onRefresh = store::refresh,
                     onSearch = { searchFocus++ },
                     onAdd = { addFocus++ },
+                    onAddWish = { wishFocus++ },
                     onUndo = { store.undo() },
                     onOpen = { openFile++ },
                     onMerge = { mergeFocus++ },
@@ -92,7 +94,7 @@ class MainActivity : ComponentActivity() {
                     !settings.setupDone -> LargeWindowText(widthClass) {
                         SetupScreen(store, settings, picker, onMap = { mapping = it }, onDone = { settings.updateSetupDone(true) })
                     }
-                    else -> AppShell(prefs, widthClass, navController, store, settings, picker, onMap = { mapping = it }, onShortcut = { perform(it) }, searchFocus = searchFocus, addFocus = addFocus, mergeFocus = mergeFocus)
+                    else -> AppShell(prefs, widthClass, navController, store, settings, picker, onMap = { mapping = it }, onShortcut = { perform(it) }, searchFocus = searchFocus, addFocus = addFocus, wishFocus = wishFocus, mergeFocus = mergeFocus)
                 }
             }
         }

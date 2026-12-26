@@ -10,6 +10,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
 import com.hesaplarimdijital.kitapbulucu.R
 import com.hesaplarimdijital.kitapbulucu.model.Book
+import com.hesaplarimdijital.kitapbulucu.model.BookList
 import com.hesaplarimdijital.kitapbulucu.model.Owner
 import com.hesaplarimdijital.kitapbulucu.model.Shelves
 import com.hesaplarimdijital.kitapbulucu.store.AppSettings
@@ -97,6 +98,23 @@ class BookActions internal constructor(
     }
 
     fun edit(owner: Owner, book: Book) = onEdit(owner, book)
+
+    /** Takes [wish] off [owner]'s to-buy list at once ("Geri al" brings it back); the other person's list asks first. */
+    fun deleteWish(owner: Owner, wish: Book) {
+        val apply: () -> Unit = {
+            store.submit(Change.Remove(owner, wish, list = BookList.WISHES), resources.getString(R.string.undo_wish_deleted, wish.title))
+        }
+        val warning = otherWarning(owner).trim()
+        if (warning.isEmpty()) {
+            apply()
+            return
+        }
+        question = Question(
+            resources.getString(R.string.wish_delete_title, wish.title),
+            warning,
+            listOf(DialogAction(resources.getString(R.string.delete_confirm), primary = true, onClick = apply), DialogAction(resources.getString(R.string.action_cancel)) {}),
+        )
+    }
 
     /**
      * Saves an edit made on the form. Same list: one Edit. Another list: the new values go to
