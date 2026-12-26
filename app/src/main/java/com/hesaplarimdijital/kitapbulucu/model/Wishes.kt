@@ -75,32 +75,62 @@ object Wishes {
      */
     fun parse(sheet: Sheet): Parsed {
         if (sheet.rows.none { row -> row.any { it.isNotBlank() } }) return Parsed(BookTable(emptyList()), rewritable = true)
-        val parsed = BookTable.parse(sheet, columns = COLUMNS.toSet()) ?: return Parsed(BookTable(emptyList()), rewritable = false)
+        // every row as wide as the widest: a cell to the right of the last heading is somebody's note too
+        val width = sheet.rows.maxOf { it.size }
+        val wide = Sheet(sheet.name, sheet.rows.map { row -> List(width) { row.getOrNull(it).orEmpty() } })
+        val parsed = BookTable.parse(wide, columns = COLUMNS.toSet(), repeatedHeaders = false) ?: return Parsed(BookTable(emptyList()), rewritable = false)
         val nothingAbove = sheet.rows.take(parsed.headerRow).none { row -> row.any { it.isNotBlank() } }
-        // a known column that holds nothing ("Raf" of a copied header row) is not worth carrying
-        val headers = parsed.table.extraHeaders
-        val kept = headers.indices.filter { index -> BookColumn.match(headers[index]) == null || parsed.table.books.any { it.extra[index].isNotBlank() } }
-        val books = parsed.table.books.map { book -> book.copy(extra = kept.map { book.extra[it].replace(LINE_END, "\n") }) }
-        return Parsed(BookTable(books, kept.map { headers[it] }), nothingAbove)
+        return Parsed(asRead(parsed.table), nothingAbove)
     }
 
-    /** [table] with every wish holding exactly one cell per carried column, as a read delivers them; no cell is dropped. */
-    fun aligned(table: BookTable): BookTable {
-        val columns = maxOf(table.extraHeaders.size, table.books.maxOfOrNull { book -> book.extra.indexOfLast { it.isNotBlank() } + 1 } ?: 0)
-        if (columns == table.extraHeaders.size && table.books.all { it.extra.size == columns }) return table
-        return BookTable(
-            table.books.map { book -> if (book.extra.size == columns) book else book.copy(extra = List(columns) { book.extra.getOrNull(it).orEmpty() }) },
-            List(columns) { table.extraHeaders.getOrNull(it).orEmpty() },
+    /**
+     * [table] the way a read delivers it, so that what is written can be compared with what reads
+     * back: one cell per carried column in every row, no column that has neither a name of its own
+     * nor a value ("Raf" of a copied header row), one kind of line end. No filled cell is dropped.
+     */
+    fun asRead(table: BookTable): BookTable {
+        val headers = table.extraHeaders
+        val width = maxOf(headers.size, table.books.maxOfOrNull { it.extra.size } ?: 0)
+        val kept = (0 until width).filter { index ->
+            val header = headers.getOrNull(index).orEmpty()
+            (header.isNotBlank() && BookColumn.match(header) == null) || table.books.any { it.extra.getOrNull(index).orEmpty().isNotBlank() }
+        }
+        val books = table.books.map { book -> book.copy(extra = kept.map { book.extra.getOrNull(it).orEmpty().replace(LINE_END, "\n") }) }
+        return BookTable(books.filterNot { it.isBlank }, kept.map { headers.getOrNull(it).orEmpty() })
+    }
+
+    /**
+     * [book], whose extra cells stood under [headings], laid out for a sheet with [headers]: each
+     * filled cell goes under its own heading, which is added to [headers] when the sheet lacks it.
+     */
+    fun place(book: Book, headings: List<String>, headers: MutableList<String>): Book {
+        val cells = HashMap<Int, String>()
+        book.extra.forEachIndexed { index, cell ->
+            if (cell.isBlank()) return@forEachIndexed
+            val heading = headings.getOrNull(index).orEmpty()
+            val same = headers.indices.filter { it !in cells && fold(headers[it]) == fold(heading) }
+            val at = index.takeIf { it in same } ?: same.firstOrNull() ?: headers.size.also { headers.add(heading) }
+            cells[at] = cell
+        }
+        return book.copy(extra = List(headers.size) { cells[it].orEmpty() })
+    }
+
+    /** [book] with only what a wish has; the rest would not be written. */
+    fun wish(book: Book): Book = Book(title = book.title, author = book.author, publisher = book.publisher, note = book.note, extra = book.extra)
+
+    /**
+     * The sheet to write: [COLUMNS] first, the carried columns after them, every cell text. Null
+     * when there is nothing to keep: a file whose list is empty has no such sheet.
+     */
+    fun toSheetSpec(table: BookTable, name: String): SheetSpec? {
+        if (table.books.isEmpty() && table.extraHeaders.isEmpty()) return null
+        return SheetSpec(
+            name = name,
+            header = COLUMNS.map { it.header } + table.extraHeaders,
+            rows = table.books.map { book -> listOf(book.title, book.author, book.publisher, book.note) + book.extra },
+            columnWidths = COLUMNS.map { it.width } + List(table.extraHeaders.size) { EXTRA_WIDTH },
         )
     }
-
-    /** The sheet to write: [COLUMNS] first, the carried columns after them, every cell text. */
-    fun toSheetSpec(table: BookTable, name: String): SheetSpec = SheetSpec(
-        name = name,
-        header = COLUMNS.map { it.header } + table.extraHeaders,
-        rows = table.books.map { book -> listOf(book.title, book.author, book.publisher, book.note) + List(table.extraHeaders.size) { book.extra.getOrNull(it).orEmpty() } },
-        columnWidths = COLUMNS.map { it.width } + List(table.extraHeaders.size) { EXTRA_WIDTH },
-    )
 }
 
 /**

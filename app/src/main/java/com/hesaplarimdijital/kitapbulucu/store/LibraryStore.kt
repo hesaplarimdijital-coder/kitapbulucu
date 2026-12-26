@@ -7,6 +7,7 @@ import com.hesaplarimdijital.kitapbulucu.model.BookTable
 import com.hesaplarimdijital.kitapbulucu.model.ColumnMapping
 import com.hesaplarimdijital.kitapbulucu.model.Owner
 import com.hesaplarimdijital.kitapbulucu.model.Shelves
+import com.hesaplarimdijital.kitapbulucu.model.Wishes
 import com.hesaplarimdijital.kitapbulucu.search.SearchIndex
 import com.hesaplarimdijital.kitapbulucu.text.TurkishText
 import com.hesaplarimdijital.kitapbulucu.xlsx.FileKind
@@ -70,6 +71,8 @@ class LibraryStore(
     private val hashes = HashMap<Owner, String>()
     /** The table as the file (or its cached copy) holds it, before pending changes. */
     private val baseTables = HashMap<Owner, BookTable?>()
+    /** The to-buy list of the same read, before pending changes. */
+    private val baseWishes = HashMap<Owner, BookTable?>()
     private val indexed = HashMap<Owner, BookTable?>()
     private val otherSheetsWarned = HashSet<Owner>()
     private val undoStack = ArrayDeque<UndoStep>()
@@ -156,19 +159,22 @@ class LibraryStore(
      */
     fun submitAll(changes: List<Change>, label: String? = null, onUndo: (() -> Unit)? = null): Boolean {
         if (changes.isEmpty()) return true
-        if (changes.any { it.list == BookList.WISHES && state(it.owner).wishesBlocked != null }) return false
+        if (changes.any(::isRefused)) return false
         val now = clock()
         var tidy = changes.map { change ->
             when (change) {
-                is Change.Add -> change.copy(book = tidy(change.book), at = now)
-                is Change.Edit -> change.copy(after = tidy(change.after), at = now)
+                is Change.Add -> change.copy(book = tidyFor(change, change.book), at = now)
+                is Change.Edit -> change.copy(after = tidyFor(change, change.after), at = now)
                 is Change.Remove -> change.copy(at = now)
             }
         }
-        val firstAdd = tidy.filterIsInstance<Change.Add>().groupBy { it.owner }.mapValues { it.value.first() }
+        val firstAdd = tidy.filterIsInstance<Change.Add>().groupBy { it.owner to it.list }.mapValues { it.value.first() }
         tidy = tidy.map { change ->
             if (change is Change.Remove && change.waitFor == null) {
-                val add = firstAdd.entries.firstOrNull { it.key != change.owner }?.value
+                val elsewhere = firstAdd.filterKeys { it.first != change.owner }
+                // the same list first; a wish bought into its own file has nothing in the other file to wait for
+                val add = elsewhere.entries.firstOrNull { it.key.second == change.list }?.value
+                    ?: elsewhere.values.firstOrNull().takeIf { elsewhere.size == firstAdd.size }
                 if (add != null) change.copy(waitFor = add.id) else change
             } else {
                 change
@@ -193,9 +199,22 @@ class LibraryStore(
         return true
     }
 
-    /** Takes back the last step (Ctrl+Z, "Geri al"); false when there is nothing to undo. */
+    /** A change to a to-buy list that cannot be written back as it is; see [LibraryState.wishesBlocked]. */
+    private fun isRefused(change: Change): Boolean = change.list == BookList.WISHES && state(change.owner).wishesBlocked != null
+
+    /** [book] tidied for the list [change] goes to: a wish keeps only a wish's fields and has a cell for every column of its sheet. */
+    private fun tidyFor(change: Change, book: Book): Book {
+        if (change.list == BookList.LIBRARY) return tidy(book)
+        val columns = state(change.owner).wishes?.extraHeaders?.size ?: 0
+        val wish = Wishes.wish(tidy(book))
+        return if (wish.extra.size >= columns) wish else wish.copy(extra = List(columns) { wish.extra.getOrNull(it).orEmpty() })
+    }
+
+    /** Takes back the last step (Ctrl+Z, "Geri al"); false when there is nothing to undo or it cannot be undone now. */
     fun undo(): Boolean {
-        val step = undoStack.removeLastOrNull() ?: return false
+        val step = undoStack.lastOrNull() ?: return false
+        if (step.inverses.any(::isRefused)) return false // the step stays, for when the to-buy sheet is readable again
+        undoStack.removeLast()
         _lastStep.value = null
         step.onUndo?.invoke()
         submitAll(step.inverses, label = null)
@@ -250,38 +269,48 @@ class LibraryStore(
 
     /** What undoes [changes], computed against what the screens show right now. */
     private fun inverses(changes: List<Change>): List<Change> {
-        val tables = HashMap<Owner, ChangeApplier.Rows?>()
+        val tables = HashMap<Pair<Owner, BookList>, ChangeApplier.Rows?>()
         val inverseIds = HashMap<String, String>()
-        val result = ArrayList<Change>(changes.size)
+        val result = ArrayList<Change?>(changes.size) // in step with changes; null when there is nothing to take back
         for (change in changes) {
-            val rows = tables.getOrPut(change.owner) { state(change.owner).table?.let { ChangeApplier.Rows(it.books) } }
+            val list = change.list
+            val rows = tables.getOrPut(change.owner to list) {
+                val state = state(change.owner)
+                (if (list == BookList.WISHES) state.wishes else state.table)?.let { ChangeApplier.Rows(it.books, list = list) }
+            }
             val inverse = when (change) {
                 is Change.Add -> {
                     val existing = rows?.loose(change.book)?.takeIf { it >= 0 }?.let { rows.books[it] }
-                    if (existing != null) Change.Edit(change.owner, existing.copy(copies = existing.copies + change.book.copies), existing)
-                    else Change.Remove(change.owner, change.book)
+                    when {
+                        existing == null || change.headings != null -> Change.Remove(change.owner, change.book, list = list)
+                        list == BookList.WISHES -> null // it was on the list already, so nothing was added
+                        else -> Change.Edit(change.owner, existing.copy(copies = existing.copies + change.book.copies), existing)
+                    }
                 }
-                is Change.Edit -> Change.Edit(change.owner, change.after, change.before)
-                is Change.Remove -> Change.Add(change.owner, change.before)
+                is Change.Edit -> Change.Edit(change.owner, change.after, change.before, list = list)
+                is Change.Remove -> Change.Add(
+                    change.owner, change.before, list = list,
+                    headings = if (list == BookList.WISHES) state(change.owner).wishes?.extraHeaders.orEmpty() else null,
+                )
             }
             result.add(inverse)
-            inverseIds[change.id] = inverse.id
+            if (inverse != null) inverseIds[change.id] = inverse.id
             rows?.apply(change)
         }
         // what a change waited for is taken back only after the change itself is: a book going back is
         // in its old file before it leaves the new one. Of several waiters the first one counts: its
         // inverse is written last.
         val waiters = HashMap<String, String>()
-        for (change in changes) change.waitFor?.let { waiters.putIfAbsent(it, inverseIds.getValue(change.id)) }
+        for (change in changes) change.waitFor?.let { awaited -> inverseIds[change.id]?.let { waiters.putIfAbsent(awaited, it) } }
         if (waiters.isNotEmpty()) changes.forEachIndexed { i, change ->
             val wait = waiters[change.id] ?: return@forEachIndexed
             result[i] = when (val inverse = result[i]) {
-                is Change.Add -> inverse
+                null, is Change.Add -> inverse
                 is Change.Edit -> inverse.copy(waitFor = wait)
                 is Change.Remove -> inverse.copy(waitFor = wait)
             }
         }
-        return result.reversed()
+        return result.filterNotNull().reversed()
     }
 
     /** Changes still waiting to be written to [owner]'s file. */
@@ -305,6 +334,7 @@ class LibraryStore(
         cache.clear(owner)
         hashes.remove(owner)
         baseTables.remove(owner)
+        baseWishes.remove(owner)
         update(LibraryState(owner, LoadStatus.LOADING, displayName = displayName, pendingChanges = pending.forOwner(owner).size))
         refresh()
     }
@@ -315,6 +345,7 @@ class LibraryStore(
         cache.clear(owner)
         hashes.remove(owner)
         baseTables.remove(owner)
+        baseWishes.remove(owner)
         update(LibraryState.notLinked(owner).copy(pendingChanges = pending.forOwner(owner).size))
         scope.launch { rebuildIndex() }
     }
@@ -459,12 +490,13 @@ class LibraryStore(
                 is Parsed.Ok -> {
                     hashes[owner] = entry.meta.hash
                     setPreview(owner, parsed.preview)
-                    setBase(owner, parsed.table)
+                    setBase(owner, parsed.table, parsed.wishes.table)
                     update(
                         LibraryState(
                             owner, LoadStatus.LOADING, shown(owner), fromCache = true, displayName = entry.meta.displayName ?: link.displayName,
                             readAt = entry.meta.readAt, updatedAt = latest(entry.meta.fileModifiedAt, entry.meta.changedAt),
                             problems = parsed.problems, sheetNames = parsed.sheetNames, pendingChanges = pending.forOwner(owner).size,
+                            wishes = shownWishes(owner), wishesBlocked = parsed.wishes.blocked,
                         ),
                     )
                 }
@@ -487,7 +519,13 @@ class LibraryStore(
                 refreshAgain = false
                 val pendingBefore = pending.all().size
                 for (owner in Owner.entries) {
-                    if (readyChanges(owner).isNotEmpty() && links.link(owner) != null) write(owner) else read(owner)
+                    if (readyChanges(owner).isNotEmpty() && links.link(owner) != null) {
+                        write(owner)
+                    } else {
+                        read(owner)
+                        // wishes held back by an unreadable sheet go as soon as a read finds it readable again
+                        if (readyChanges(owner).isNotEmpty() && links.link(owner) != null) write(owner)
+                    }
                 }
                 scanStrayFiles()
                 rebuildIndex()
@@ -508,6 +546,7 @@ class LibraryStore(
         if (link == null) {
             hashes.remove(owner)
             baseTables.remove(owner)
+            baseWishes.remove(owner)
             update(LibraryState.notLinked(owner).copy(pendingChanges = pending.forOwner(owner).size))
             return
         }
@@ -527,7 +566,13 @@ class LibraryStore(
             is Fetched.Changed -> when (val parsed = outcome.parsed) {
                 is Parsed.Failed -> {
                     setPreview(owner, parsed.preview)
-                    update(state(owner).copy(status = LoadStatus.FAILED, failure = parsed.failure, sheetNames = parsed.preview?.filledSheetNames.orEmpty(), fromCache = state(owner).table != null))
+                    val current = state(owner)
+                    update(
+                        current.copy(
+                            status = LoadStatus.FAILED, failure = parsed.failure, sheetNames = parsed.preview?.filledSheetNames.orEmpty(), fromCache = current.table != null,
+                            wishesBlocked = if (parsed.failure == LoadFailure.OLD_XLS) WishesBlocked.NOT_XLSX else current.wishesBlocked,
+                        ),
+                    )
                 }
                 is Parsed.Ok -> {
                     setPreview(owner, parsed.preview)
@@ -539,15 +584,15 @@ class LibraryStore(
                     if (displayName != link.displayName && displayName != null) links.set(owner, link.uri, displayName)
                     withContext(io) { cache.save(owner, outcome.bytes, LibraryCache.Meta(outcome.hash, now, changedAt, outcome.info?.lastModified, displayName)) }
                     // new bytes that hold the same books (saved again unchanged) are not worth a note
-                    val previous = baseTables[owner]
-                    val sameBooks = previous != null && previous.books == parsed.table.books && previous.extraHeaders == parsed.table.extraHeaders
+                    val sameBooks = sameRows(baseTables[owner], parsed.table) && sameRows(baseWishes[owner], parsed.wishes.table)
                     if (knownHash != null && !sameBooks) announceUpdate(owner, now)
-                    setBase(owner, parsed.table)
+                    setBase(owner, parsed.table, parsed.wishes.table)
                     update(
                         LibraryState(
                             owner, LoadStatus.READY, shown(owner), fromCache = false, displayName = displayName, readAt = now,
                             updatedAt = updatedAt, problems = parsed.problems, sheetNames = parsed.sheetNames,
                             pendingChanges = pending.forOwner(owner).size, writeFailure = current.writeFailure,
+                            wishes = shownWishes(owner), wishesBlocked = parsed.wishes.blocked,
                         ),
                     )
                 }
@@ -562,9 +607,20 @@ class LibraryStore(
     }
 
     private sealed class Parsed {
-        class Ok(val table: BookTable, val problems: List<BookTable.Problem>, val sheetNames: List<String>, val preview: WorkbookPreview, val workbook: Workbook, val sheetName: String) : Parsed()
+        class Ok(
+            val table: BookTable,
+            val problems: List<BookTable.Problem>,
+            val sheetNames: List<String>,
+            val preview: WorkbookPreview,
+            val workbook: Workbook,
+            val sheetName: String,
+            val wishes: FoundWishes,
+        ) : Parsed()
         class Failed(val failure: LoadFailure, val preview: WorkbookPreview? = null) : Parsed()
     }
+
+    /** The to-buy list of a file: the sheet that holds it (null when there is none), its rows and why they cannot be changed. */
+    private class FoundWishes(val sheet: Sheet?, val table: BookTable, val blocked: WishesBlocked?)
 
     /** On the IO thread: the bytes, their hash, and the parsed table when the bytes are new. */
     private fun fetch(owner: Owner, link: FileLinks.Link, knownHash: String?): Fetched {
@@ -592,23 +648,36 @@ class LibraryStore(
                 },
             )
         }
-        val filled = workbook.filledSheets
+        val isText = FileKinds.detect(bytes) == FileKind.CSV
+        val wishes = if (isText) FoundWishes(null, BookTable(emptyList()), WishesBlocked.NOT_XLSX) else findWishes(workbook)
+        // the to-buy sheet is never the library, whatever its place in the workbook (a text file is named after itself)
+        val candidates = if (isText) workbook.sheets else workbook.sheets.filterNot { Wishes.isSheetName(it.name) }
+        val filled = candidates.filter { !it.isEmpty }
         val wanted = links.sheetName(owner)
-        val sheet = filled.firstOrNull { it.name == wanted } ?: filled.firstOrNull() ?: workbook.sheets.firstOrNull()
+        val sheet = filled.firstOrNull { it.name == wanted } ?: filled.firstOrNull() ?: candidates.firstOrNull()
             ?: return Parsed.Failed(LoadFailure.NO_HEADER)
         val preview = WorkbookPreview(
             sheets = (filled.ifEmpty { listOf(sheet) }).map { Sheet(it.name, it.rows.take(WorkbookPreview.ROWS)) },
             selected = sheet.name,
         )
-        if (sheet.isEmpty) return Parsed.Ok(BookTable(emptyList()), emptyList(), preview.filledSheetNames, preview, workbook, sheet.name)
+        if (sheet.isEmpty) return Parsed.Ok(BookTable(emptyList()), emptyList(), preview.filledSheetNames, preview, workbook, sheet.name, wishes)
         val parsed = BookTable.parse(sheet, links.mapping(owner)) ?: return Parsed.Failed(LoadFailure.NO_HEADER, preview)
-        return Parsed.Ok(parsed.table, parsed.problems, preview.filledSheetNames, preview, workbook, sheet.name)
+        return Parsed.Ok(parsed.table, parsed.problems, preview.filledSheetNames, preview, workbook, sheet.name, wishes)
+    }
+
+    /** The to-buy list of [workbook]. Two filled sheets of that name ("Alınacaklar", "Alinacaklar") are not guessed between: neither is changed. */
+    private fun findWishes(workbook: Workbook): FoundWishes {
+        val named = workbook.sheets.filter { Wishes.isSheetName(it.name) }
+        val filled = named.filter { !it.isEmpty }
+        val sheet = filled.firstOrNull() ?: named.firstOrNull() ?: return FoundWishes(null, BookTable(emptyList()), null)
+        val parsed = Wishes.parse(sheet)
+        return FoundWishes(sheet, parsed.table, if (parsed.rewritable && filled.size <= 1) null else WishesBlocked.UNREADABLE_SHEET)
     }
 
     /** A document with nothing in it yet is an empty list on a sheet named after its owner. */
     private fun emptyParsed(owner: Owner): Parsed.Ok {
         val sheet = Sheet(owner.label, emptyList())
-        return Parsed.Ok(BookTable(emptyList()), emptyList(), emptyList(), WorkbookPreview(listOf(sheet), sheet.name), Workbook(listOf(sheet)), sheet.name)
+        return Parsed.Ok(BookTable(emptyList()), emptyList(), emptyList(), WorkbookPreview(listOf(sheet), sheet.name), Workbook(listOf(sheet)), sheet.name, FoundWishes(null, BookTable(emptyList()), null))
     }
 
     // ------------------------------------------------------------------ writing
@@ -619,9 +688,16 @@ class LibraryStore(
             val hash: String,
             val parsed: Parsed.Ok,
             val info: DocumentInfo?,
-            val applied: ChangeApplier.Result,
+            val table: BookTable,
+            val wishes: BookTable,
+            /** The changes that are in the file now; wishes stay pending while their sheet cannot be written. */
+            val landed: List<Change>,
+            val surprises: List<ChangeApplier.Note>,
             val otherSheets: List<String>,
         ) : Written()
+
+        /** Only wishes were waiting and their sheet cannot be changed: nothing was written, they stay pending. */
+        class WishesHeld(val blocked: WishesBlocked) : Written()
 
         class Failed(val failure: WriteFailure, val detail: LoadFailure? = null) : Written()
     }
@@ -636,6 +712,7 @@ class LibraryStore(
         val all = pending.all()
         val ids = all.mapTo(HashSet()) { it.id }
         return all.filter { it.owner == owner }.takeWhile { it.waitFor == null || it.waitFor !in ids }
+            .filterNot(::isRefused) // wishes wait for a readable sheet without holding the library back
     }
 
     private suspend fun write(owner: Owner) {
@@ -660,22 +737,27 @@ class LibraryStore(
                     ),
                 )
             }
+            is Written.WishesHeld -> {
+                update(state(owner).copy(wishesBlocked = outcome.blocked, writeFailure = null, pendingChanges = pending.forOwner(owner).size))
+                read(owner)
+            }
             is Written.Ok -> {
-                pending.remove(changes.map { it.id })
+                pending.remove(outcome.landed.map { it.id })
                 val current = state(owner)
                 val displayName = outcome.info?.displayName ?: current.displayName ?: link.displayName
                 hashes[owner] = outcome.hash
                 withContext(io) { cache.save(owner, outcome.bytes, LibraryCache.Meta(outcome.hash, now, now, outcome.info?.lastModified, displayName)) }
                 setPreview(owner, outcome.parsed.preview)
-                setBase(owner, outcome.applied.table)
+                setBase(owner, outcome.table, outcome.wishes)
                 update(
                     LibraryState(
                         owner, LoadStatus.READY, shown(owner), fromCache = false, displayName = displayName, readAt = now,
                         updatedAt = now, problems = outcome.parsed.problems, sheetNames = outcome.parsed.sheetNames,
                         pendingChanges = pending.forOwner(owner).size, writeFailure = null,
+                        wishes = shownWishes(owner), wishesBlocked = outcome.parsed.wishes.blocked,
                     ),
                 )
-                if (outcome.applied.surprises.isNotEmpty()) notice(StoreNotice.ChangesLanded(owner, outcome.applied.surprises))
+                if (outcome.surprises.isNotEmpty()) notice(StoreNotice.ChangesLanded(owner, outcome.surprises))
                 if (outcome.otherSheets.isNotEmpty() && otherSheetsWarned.add(owner)) notice(StoreNotice.OtherSheetsKept(owner, outcome.otherSheets))
             }
         }
@@ -692,7 +774,8 @@ class LibraryStore(
         val info = documents.info(link.uri)
         when (FileKinds.detect(original)) {
             FileKind.XLSX -> Unit
-            FileKind.XLS, FileKind.CSV -> return Written.Failed(WriteFailure.NOT_XLSX)
+            FileKind.XLS, FileKind.CSV ->
+                return if (changes.all { it.list == BookList.WISHES }) Written.WishesHeld(WishesBlocked.NOT_XLSX) else Written.Failed(WriteFailure.NOT_XLSX)
             FileKind.UNKNOWN -> if (original.isNotEmpty()) return Written.Failed(WriteFailure.CANNOT_READ, LoadFailure.DAMAGED)
         }
         val parsed = if (original.isEmpty()) {
@@ -703,15 +786,26 @@ class LibraryStore(
                 is Parsed.Failed -> return Written.Failed(WriteFailure.CANNOT_READ, p.failure)
             }
         }
-        // 2. the changes on top of that
-        val applied = ChangeApplier.apply(parsed.table, changes)
+        // 2. the changes on top of that; a to-buy sheet that cannot be read is carried as it is and its changes wait
+        val found = parsed.wishes
+        val landing = if (found.blocked == null) changes else changes.filter { it.list == BookList.LIBRARY }
+        if (landing.isEmpty()) return Written.WishesHeld(found.blocked!!)
+        val applied = ChangeApplier.apply(parsed.table, landing.filter { it.list == BookList.LIBRARY })
+        val wished = ChangeApplier.apply(found.table, landing.filter { it.list == BookList.WISHES }, BookList.WISHES)
+        val wishes = if (found.blocked == null) Wishes.asRead(wished.table) else found.table
+        val wishSheet = if (found.blocked == null) Wishes.toSheetSpec(wishes, found.sheet?.name ?: Wishes.SHEET_NAME) else null
         // 3. the new workbook, checked by reading it back before anything is touched
-        val sheets = parsed.workbook.sheets.map { sheet ->
-            if (sheet.name == parsed.sheetName) applied.table.toSheetSpec(sheet.name) else SheetSpec.plain(sheet.name, sheet.rows)
-        }
+        val sheets = parsed.workbook.sheets.mapNotNull { sheet ->
+            when {
+                sheet.name == parsed.sheetName -> applied.table.toSheetSpec(sheet.name)
+                sheet === found.sheet && found.blocked == null -> wishSheet // an emptied list leaves the file
+                else -> SheetSpec.plain(sheet.name, sheet.rows)
+            }
+        } + listOfNotNull(wishSheet.takeIf { found.sheet == null })
         val bytes = XlsxWriter.write(sheets)
-        if (!readsBackAs(bytes, parsed.sheetName, applied.table)) return Written.Failed(WriteFailure.VERIFY)
-        val otherSheets = parsed.workbook.sheets.filter { it.name != parsed.sheetName && !it.isEmpty }.map { it.name }
+        val expected = Expected(parsed.sheetName, applied.table, wishes, carriedWishes = found.sheet.takeIf { found.blocked != null })
+        if (!readsBackAs(bytes, expected)) return Written.Failed(WriteFailure.VERIFY)
+        val otherSheets = parsed.workbook.sheets.filter { it.name != parsed.sheetName && !Wishes.isSheetName(it.name) && !it.isEmpty }.map { it.name }
         // 4. the old bytes are kept; a write retried on every refresh (timer, focus) keeps one copy, not ten
         try {
             val newest = backups.list(owner).firstOrNull()?.file
@@ -732,23 +826,32 @@ class LibraryStore(
             return Written.Failed(WriteFailure.READ_BACK)
         }
         val readBackHash = LibraryCache.hashOf(readBack)
-        if (readBackHash != LibraryCache.hashOf(bytes) && !readsBackAs(readBack, parsed.sheetName, applied.table)) {
+        if (readBackHash != LibraryCache.hashOf(bytes) && !readsBackAs(readBack, expected)) {
             return Written.Failed(WriteFailure.READ_BACK)
         }
         // what the document holds is what the next read compares with, so the app's own write is never "updated"
-        return Written.Ok(readBack, readBackHash, parsed, info, applied, otherSheets)
+        return Written.Ok(readBack, readBackHash, parsed, info, applied.table, wishes, landing, applied.surprises + wished.surprises, otherSheets)
     }
 
-    /** True when [bytes] hold [table] on sheet [sheetName] the way the app's own reader sees them. */
-    private fun readsBackAs(bytes: ByteArray, sheetName: String, table: BookTable): Boolean {
+    /**
+     * What a written workbook must read back as: [table] on sheet [sheetName] and [wishes] as the
+     * to-buy list, or [carriedWishes] cell for cell when that sheet could not be read as a list.
+     */
+    private class Expected(val sheetName: String, val table: BookTable, val wishes: BookTable, val carriedWishes: Sheet?)
+
+    /** True when [bytes] hold both lists the way the app's own reader sees them. */
+    private fun readsBackAs(bytes: ByteArray, expected: Expected): Boolean {
         val workbook = try {
             XlsxReader.read(bytes.inputStream())
         } catch (e: SpreadsheetException) {
             return false
         }
-        val sheet = workbook.sheets.firstOrNull { it.name == sheetName } ?: return false
+        val sheet = workbook.sheets.firstOrNull { it.name == expected.sheetName } ?: return false
         val parsed = BookTable.parse(sheet) ?: return false
-        return parsed.table.books == table.books && parsed.table.extraHeaders == table.extraHeaders
+        if (!sameRows(parsed.table, expected.table)) return false
+        val found = findWishes(workbook)
+        return if (expected.carriedWishes != null) found.sheet != null && sameCells(found.sheet, expected.carriedWishes)
+        else found.blocked == null && sameRows(found.table, expected.wishes)
     }
 
     // ------------------------------------------------------------------ index and stray files
@@ -771,16 +874,22 @@ class LibraryStore(
 
     // ------------------------------------------------------------------ helpers
 
-    private fun setBase(owner: Owner, table: BookTable?) {
-        baseTables[owner] = table
+    /** A list that holds the same rows as before stays the same object: a changed wish does not rebuild the library's index. */
+    private fun setBase(owner: Owner, table: BookTable, wishes: BookTable) {
+        if (!sameRows(baseTables[owner], table)) baseTables[owner] = table
+        if (!sameRows(baseWishes[owner], wishes)) baseWishes[owner] = wishes
     }
 
     /** The file's table with the pending changes applied: what the screens show. */
-    private fun shown(owner: Owner): BookTable? = ChangeApplier.preview(baseTables[owner], pending.forOwner(owner))
+    private fun shown(owner: Owner): BookTable? = ChangeApplier.preview(baseTables[owner], pending.forOwner(owner).filter { it.list == BookList.LIBRARY })
+
+    /** The same for the to-buy list. */
+    private fun shownWishes(owner: Owner): BookTable? =
+        ChangeApplier.preview(baseWishes[owner], pending.forOwner(owner).filter { it.list == BookList.WISHES }, BookList.WISHES)
 
     private fun refreshShown(owner: Owner) {
         val current = state(owner)
-        update(current.copy(table = shown(owner) ?: current.table, pendingChanges = pending.forOwner(owner).size))
+        update(current.copy(table = shown(owner) ?: current.table, wishes = shownWishes(owner) ?: current.wishes, pendingChanges = pending.forOwner(owner).size))
     }
 
     private fun announceUpdate(owner: Owner, at: Long) {
@@ -819,6 +928,14 @@ class LibraryStore(
             isbn = TurkishText.squeeze(book.isbn),
             note = TurkishText.squeeze(book.note),
         )
+
+        private fun sameRows(a: BookTable?, b: BookTable): Boolean = a != null && a.books == b.books && a.extraHeaders == b.extraHeaders
+
+        /** True when both sheets hold the same text in the same cells; empty cells at the end of a row or sheet do not count. */
+        private fun sameCells(a: Sheet, b: Sheet): Boolean = cells(a) == cells(b)
+
+        private fun cells(sheet: Sheet): List<List<String>> =
+            sheet.rows.map { row -> row.map { it.replace("\r\n", "\n").replace('\r', '\n') }.dropLastWhile { it.isEmpty() } }.dropLastWhile { it.isEmpty() }
 
         private fun loadFailure(e: DocumentException): LoadFailure = when (e.failure) {
             DocumentFailure.NOT_FOUND -> LoadFailure.NOT_FOUND

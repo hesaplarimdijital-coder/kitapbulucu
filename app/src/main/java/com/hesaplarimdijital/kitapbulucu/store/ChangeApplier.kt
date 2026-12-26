@@ -1,7 +1,9 @@
 package com.hesaplarimdijital.kitapbulucu.store
 
 import com.hesaplarimdijital.kitapbulucu.model.Book
+import com.hesaplarimdijital.kitapbulucu.model.BookList
 import com.hesaplarimdijital.kitapbulucu.model.BookTable
+import com.hesaplarimdijital.kitapbulucu.model.Wishes
 import com.hesaplarimdijital.kitapbulucu.text.Fold
 import com.hesaplarimdijital.kitapbulucu.text.TurkishText
 
@@ -16,6 +18,10 @@ import com.hesaplarimdijital.kitapbulucu.text.TurkishText
  *   neither is there the edited book is appended, so the user's work is not lost.
  * - Remove: the exact row, else the loose one, goes; when neither is there nothing happens
  *   and the change is reported as already gone.
+ *
+ * On the to-buy list ([BookList.WISHES]) a row is found by title and author alone, and an Add of
+ * a wish that is already there changes nothing: wanting a book twice is wanting it once. Only a
+ * wish undo puts back ([Change.Add.headings]) becomes a row of its own unless one just like it is there.
  */
 object ChangeApplier {
 
@@ -28,16 +34,18 @@ object ChangeApplier {
         val surprises: List<Note> get() = notes.filter { it.outcome != Outcome.APPLIED }
     }
 
-    fun apply(table: BookTable, changes: List<Change>): Result {
-        val rows = Rows(table.books, table.extraHeaders.size)
-        val notes = ArrayList<Note>(changes.size)
-        for (change in changes) notes.add(Note(change, rows.apply(change)))
-        return Result(BookTable(rows.books, table.extraHeaders), notes)
+    /** Applies [changes], all of them made to [list], to that list's [table]. */
+    fun apply(table: BookTable, changes: List<Change>, list: BookList = BookList.LIBRARY): Result {
+        val headers = ArrayList(table.extraHeaders)
+        val placed = changes.map { if (it is Change.Add && it.headings != null) it.copy(book = Wishes.place(it.book, it.headings, headers)) else it }
+        val rows = Rows(table.books, headers.size, list)
+        val notes = changes.mapIndexed { i, change -> Note(change, rows.apply(placed[i])) }
+        return Result(BookTable(rows.books, headers), notes)
     }
 
     /** The result of applying [changes] as the screens should show it before the file is written. */
-    fun preview(table: BookTable?, changes: List<Change>): BookTable? =
-        if (table == null || changes.isEmpty()) table else apply(table, changes).table
+    fun preview(table: BookTable?, changes: List<Change>, list: BookList = BookList.LIBRARY): BookTable? =
+        if (table == null || changes.isEmpty()) table else apply(table, changes, list).table
 
     /**
      * The rows being changed, with every row's identity worked out once and counted, so that a
@@ -46,13 +54,15 @@ object ChangeApplier {
      * by position, so thousands of edits (a shelf renamed, titles fixed) find their rows at once;
      * after a removal shifts the positions, rows are looked for one by one again.
      */
-    internal class Rows(source: List<Book>, private val extraColumns: Int? = null) {
+    internal class Rows(source: List<Book>, private val extraColumns: Int? = null, private val list: BookList = BookList.LIBRARY) {
         val books = ArrayList(source)
         private val ids = source.mapTo(ArrayList(source.size)) { identity(it) }
         private val counts = HashMap<String, Int>().apply { ids.forEach { put(it, getOrDefault(it, 0) + 1) } }
         /** Ascending row positions per identity; built on the first search, dropped for good by a removal. */
         private var byId: HashMap<String, ArrayList<Int>>? = null
         private var removed = false
+
+        private fun identity(book: Book): String = if (list == BookList.WISHES) Wishes.key(book) else ChangeApplier.identity(book)
 
         private fun has(id: String) = counts.getOrDefault(id, 0) > 0
 
@@ -85,7 +95,7 @@ object ChangeApplier {
         }
 
         fun apply(change: Change): Outcome = when (change) {
-            is Change.Add -> add(change.book)
+            is Change.Add -> add(change.book, putBack = change.headings != null)
             is Change.Edit -> edit(change.before, change.after)
             is Change.Remove -> remove(change.before)
         }
@@ -125,12 +135,13 @@ object ChangeApplier {
             counts[old] = counts.getOrDefault(old, 1) - 1
         }
 
-        private fun add(book: Book): Outcome {
-            val index = loose(book)
+        private fun add(book: Book, putBack: Boolean): Outcome {
+            val index = if (putBack) exact(book) else loose(book)
             if (index < 0) {
                 append(book)
                 return Outcome.APPLIED
             }
+            if (list == BookList.WISHES) return Outcome.APPLIED // already on the list, as asked
             val existing = books[index]
             set(index, existing.copy(copies = existing.copies + book.copies))
             return Outcome.MERGED_INTO_EXISTING

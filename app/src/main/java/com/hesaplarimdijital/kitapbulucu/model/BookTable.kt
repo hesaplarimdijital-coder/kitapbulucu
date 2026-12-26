@@ -70,9 +70,9 @@ class BookTable(val books: List<Book>, val extraHeaders: List<String> = emptyLis
          * Books of [sheet]. The header row is found by its column names; when none is found and the
          * user made a [mapping] for this sheet, the mapping says which column holds what. Null when
          * neither works: the sheet needs a mapping. Known columns outside [columns] are carried
-         * like unknown ones ([Wishes]).
+         * like unknown ones and [repeatedHeaders] says whether the header may stand again among the rows ([Wishes]).
          */
-        fun parse(sheet: Sheet, mapping: ColumnMapping? = null, columns: Set<BookColumn> = BookColumn.entries.toSet()): Parsed? {
+        fun parse(sheet: Sheet, mapping: ColumnMapping? = null, columns: Set<BookColumn> = BookColumn.entries.toSet(), repeatedHeaders: Boolean = true): Parsed? {
             val detected = detectHeaderRow(sheet)
             val useMapping = mapping != null && mapping.columns.containsValue(BookColumn.TITLE) && mapping.fits(sheet, detected)
             val headerRow: Int
@@ -104,7 +104,7 @@ class BookTable(val books: List<Book>, val extraHeaders: List<String> = emptyLis
             val problems = ArrayList<Problem>()
             val books = ArrayList<Book>()
             body.forEachIndexed { offset, row ->
-                if (looksLikeHeader(row)) return@forEachIndexed // a header repeated inside the list is not a book
+                if (repeatedHeaders && looksLikeHeader(row)) return@forEachIndexed // a header repeated inside the list is not a book
                 fun cell(column: BookColumn): String = standard[column]?.let { row.getOrNull(it) }.orEmpty()
                 val excelRow = headerRow + offset + 2
                 val copiesText = cell(BookColumn.COPIES).trim()
