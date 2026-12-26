@@ -196,6 +196,21 @@ class XlsxReaderTest {
     }
 
     @Test
+    fun aChartSheetDoesNotRepeatTheList() {
+        val bytes = TestWorkbooks.edited(TestWorkbooks.workbook(TestWorkbooks.row(1, TestWorkbooks.inline("A1", "x")))) { name, xml ->
+            when (name) {
+                "xl/workbook.xml" -> xml.replace("</sheets>", "<sheet name=\"Grafik\" sheetId=\"2\" r:id=\"rId2\"/></sheets>")
+                "xl/_rels/workbook.xml.rels" -> xml.replace("</Relationships>", "<Relationship Id=\"rId2\" Type=\"chartsheet\" Target=\"chartsheets/sheet1.xml\"/></Relationships>")
+                else -> xml
+            }
+        }
+        val sheets = XlsxReader.read(bytes.inputStream()).sheets
+        assertEquals(listOf("Deneme", "Grafik"), sheets.map { it.name })
+        assertEquals(listOf(listOf("x")), sheets[0].rows)
+        assertTrue(sheets[1].isEmpty)
+    }
+
+    @Test
     fun aZipWithoutAWorkbookIsNotASpreadsheet() {
         assertReason(SpreadsheetException.Reason.NOT_A_SPREADSHEET) { read("belge.zip") }
     }

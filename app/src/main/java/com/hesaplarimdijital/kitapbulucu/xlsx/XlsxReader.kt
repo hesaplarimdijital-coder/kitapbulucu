@@ -26,6 +26,8 @@ object XlsxReader {
     private const val SHARED_STRINGS = "xl/sharedStrings.xml"
     private const val STYLES = "xl/styles.xml"
 
+    private val CELL_LESS_SHEETS = listOf("xl/chartsheets/", "xl/dialogsheets/", "xl/macrosheets/")
+
     fun read(source: InputStream): Workbook {
         val bytes = try {
             source.use { it.readBytes() }
@@ -84,6 +86,8 @@ object XlsxReader {
             val sheets = sheetRefs.mapIndexed { index, ref ->
                 val target = targets[ref.relationshipId]?.let(::normalizeTarget)
                     ?: "xl/worksheets/sheet${index + 1}.xml"
+                // a chart on its own sheet has no cells; "chartsheets/sheet1.xml" is not "worksheets/sheet1.xml"
+                if (CELL_LESS_SHEETS.any { target.startsWith(it) }) return@mapIndexed Sheet(ref.name, emptyList())
                 val xml = parts[target] ?: parts.entries.firstOrNull { it.key.endsWith("/" + target.substringAfterLast('/')) }?.value
                     ?: throw SpreadsheetException(SpreadsheetException.Reason.DAMAGED, "$target is missing")
                 Sheet(ref.name, parseSheet(xml, shared, styles, date1904))
