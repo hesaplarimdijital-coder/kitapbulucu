@@ -18,7 +18,8 @@ object ImportTexts {
 
     fun summary(resources: Resources, plan: MergePlan.Plan): String {
         val counts = resources.getString(R.string.import_summary, plan.added.size, plan.changed.size, plan.missing.size, plan.ambiguous.size)
-        return if (plan.mergedDuplicates > 0) counts + " " + resources.getString(R.string.import_duplicates, plan.mergedDuplicates) else counts
+        // the counts line has no full stop, so the sentence about repeats goes on its own line
+        return if (plan.mergedDuplicates > 0) counts + "\n" + resources.getString(R.string.import_duplicates, plan.mergedDuplicates) else counts
     }
 
     /** "Raf: A-1 → B-2"; an empty value reads "(boş)", the signed mark "Evet" / "Hayır". */

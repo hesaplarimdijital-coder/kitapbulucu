@@ -13,8 +13,11 @@ import org.junit.Assert.assertEquals
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.annotation.Config
+import java.text.DateFormat
+import java.util.Date
+import java.util.Locale
 
-/** The Turkish sentences about a library's state. */
+/** The sentences about a library's state (Turkish unless a test says otherwise). */
 @RunWith(AndroidJUnit4::class)
 @Config(qualifiers = "tr")
 class LibraryTextsTest {
@@ -31,6 +34,15 @@ class LibraryTextsTest {
         assertEquals("MKE'nin listesi 2 sa önce güncellendi", LibraryTexts.updated(resources, Owner.DAD, ready.copy(updatedAt = now - 2 * 3_600_000), now))
         assertEquals("MKE'nin listesi henüz okunmadı", LibraryTexts.updated(resources, Owner.DAD, LibraryState.notLinked(Owner.DAD), now))
         assertEquals("MKE'nin listesi az önce güncellendi", LibraryTexts.updated(resources, Owner.DAD, ready.copy(updatedAt = null), now)) // falls back to the read time
+    }
+
+    @Test
+    @Config(qualifiers = "en")
+    fun writesTheDateInTheDevicesLanguage() {
+        // twelve days old: the sentence carries a date, which must not stay Turkish in an English one
+        val old = LibraryState(Owner.DAD, LoadStatus.READY, table, readAt = now, updatedAt = now - 12 * 86_400_000L)
+        val date = DateFormat.getDateInstance(DateFormat.MEDIUM, Locale.US).format(Date(now - 12 * 86_400_000L))
+        assertEquals("MKE's list updated on $date", LibraryTexts.updated(resources, Owner.DAD, old, now))
     }
 
     @Test
