@@ -682,13 +682,12 @@ fun BookTable(rows: List<LibraryRow>, actions: BookActions, onShelf: ((Owner, St
         selected = null
     }
     val touch = DeskTheme.inputMode == InputMode.Touch
-    val columns = rememberColumns()
     val sorted = remember(rows, sortColumn, ascending) {
         BookColumn.entries.firstOrNull { it.name == sortColumn }?.let { sortRowsBy(rows, it, ascending) } ?: rows
     }
     BoxWithConstraints(modifier.fillMaxWidth()) {
         val narrow = maxWidth < 640.dp
-        val shown = if (narrow) columns.filter { it.id in NarrowColumns } else columns
+        val shown = rememberColumns(narrow)
         val selectedRow = sorted.firstOrNull { it.position == selected }
         val chosen = sorted.filter { rowKey(it) in selection }
         Column(Modifier.fillMaxSize()) {
@@ -792,25 +791,25 @@ private fun TableSelectionBar(count: Int, picking: Boolean, showPick: Boolean, o
     }
 }
 
-/** What a table narrower than 640 dp shows: the title and the shelf. */
-private val NarrowColumns = setOf(BookColumn.TITLE.name, BookColumn.SHELF.name)
-
+/** The table's columns; a [narrow] table shows the title and the shelf only. */
 @Composable
-private fun rememberColumns(): List<TableColumn<LibraryRow>> {
+private fun rememberColumns(narrow: Boolean): List<TableColumn<LibraryRow>> {
     val yes = stringResource(R.string.add_yes)
     // book titles in Literata, like the search results (Draft A)
     val titleStyle = DeskTheme.type.bodyStrong.copy(fontFamily = AppFonts.Literata, fontWeight = FontWeight.Bold)
-    return remember(yes, titleStyle) {
+    // a shelf code may have 16 characters ("SALON-VITRIN-01"): it gets the room where there is some
+    val shelfWidth = if (!narrow && currentWidthClass() >= WidthClass.Expanded) 150.dp else 84.dp
+    return remember(yes, titleStyle, shelfWidth, narrow) {
         listOf(
             TableColumn(BookColumn.TITLE.header, id = BookColumn.TITLE.name, width = ColumnWidth.Weight(3f), textStyle = titleStyle) { it.book.title },
             TableColumn(BookColumn.AUTHOR.header, id = BookColumn.AUTHOR.name, width = ColumnWidth.Weight(2f)) { it.book.author },
-            TableColumn(BookColumn.SHELF.header, id = BookColumn.SHELF.name, width = ColumnWidth.Fixed(84.dp), mono = true) { it.book.shelf },
+            TableColumn(BookColumn.SHELF.header, id = BookColumn.SHELF.name, width = ColumnWidth.Fixed(shelfWidth), mono = true) { it.book.shelf },
             TableColumn(BookColumn.COPIES.header, id = BookColumn.COPIES.name, width = ColumnWidth.Fixed(64.dp), alignEnd = true) { it.book.copies.toString() },
             TableColumn(BookColumn.SIGNED.header, id = BookColumn.SIGNED.name, width = ColumnWidth.Fixed(72.dp)) { if (it.book.signed) yes else "" },
             // a tablet window with the rail (medium width) leaves these two out, so title and author keep their room
             TableColumn(BookColumn.PUBLISHER.header, id = BookColumn.PUBLISHER.name, width = ColumnWidth.Weight(1.5f), hideBelow = WidthClass.Expanded) { it.book.publisher },
             TableColumn(BookColumn.YEAR.header, id = BookColumn.YEAR.name, width = ColumnWidth.Fixed(64.dp), hideBelow = WidthClass.Expanded) { it.book.year },
-        )
+        ).filter { !narrow || it.id == BookColumn.TITLE.name || it.id == BookColumn.SHELF.name }
     }
 }
 
