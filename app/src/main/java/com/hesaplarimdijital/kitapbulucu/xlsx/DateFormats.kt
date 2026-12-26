@@ -55,6 +55,15 @@ object DateFormats {
         }
     }
 
+    /**
+     * True for a day count Excel can show as a date (up to 31.12.9999). A larger number in a
+     * date-formatted cell, such as an ISBN, is shown as ###### there and stays a number here.
+     */
+    fun isDateSerial(serial: Double, date1904: Boolean): Boolean = serial >= 0 && serial < if (date1904) DAYS_END_1904 else DAYS_END_1900
+
+    private const val DAYS_END_1900 = 2_958_466.0
+    private const val DAYS_END_1904 = DAYS_END_1900 - 1_462
+
     /** Day count to a calendar date, including Excel's imaginary 29 February 1900. */
     fun serialToDate(serial: Double, date1904: Boolean): LocalDate {
         val days = floor(serial).toLong()

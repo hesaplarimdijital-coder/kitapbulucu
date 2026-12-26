@@ -248,7 +248,7 @@ object XlsxReader {
         }
         if (dateFormat != null) {
             val serial = number.toDouble()
-            if (serial >= 0) return DateFormats.serialToText(serial, date1904, dateFormat)
+            if (DateFormats.isDateSerial(serial, date1904)) return DateFormats.serialToText(serial, date1904, dateFormat)
         }
         return number.stripTrailingZeros().toPlainString()
     }

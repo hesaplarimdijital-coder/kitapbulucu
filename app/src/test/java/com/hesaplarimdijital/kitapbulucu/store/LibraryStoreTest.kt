@@ -101,6 +101,18 @@ class LibraryStoreTest {
     }
 
     @Test
+    fun aFullDeviceStillShowsTheList() {
+        links().set(Owner.DAD, dadUri, "Babam.xlsx")
+        documents.bytes[dadUri] = workbook(*dadBooks)
+        folder.root.resolve("library/DAD.tmp").mkdirs() // the copy cannot be written
+        val store = store()
+        store.start()
+        assertEquals(LoadStatus.READY, store.state(Owner.DAD).status)
+        assertEquals(dadBooks.toList(), store.state(Owner.DAD).table!!.books)
+        assertNull(cache().load(Owner.DAD))
+    }
+
+    @Test
     fun unchangedBytesLeaveTheTableAndIndexAlone() {
         links().set(Owner.DAD, dadUri, "Babam.xlsx")
         documents.bytes[dadUri] = workbook(*dadBooks)

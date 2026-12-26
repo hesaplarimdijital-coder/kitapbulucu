@@ -12,11 +12,11 @@ object TestWorkbooks {
     fun fixture(name: String): ByteArray =
         TestWorkbooks::class.java.getResourceAsStream("/fixtures/$name")!!.use { it.readBytes() }
 
-    fun workbook(sheetData: String, sharedStrings: List<String> = emptyList(), stylesXml: String? = null): ByteArray {
+    fun workbook(sheetData: String, sharedStrings: List<String> = emptyList(), stylesXml: String? = null, date1904: Boolean = false): ByteArray {
         val parts = linkedMapOf(
             "[Content_Types].xml" to """<?xml version="1.0" encoding="UTF-8"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/><Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/></Types>""",
             "_rels/.rels" to """<?xml version="1.0" encoding="UTF-8"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="$REL/officeDocument" Target="xl/workbook.xml"/></Relationships>""",
-            "xl/workbook.xml" to """<?xml version="1.0" encoding="UTF-8"?><workbook xmlns="$NS" xmlns:r="$REL"><sheets><sheet name="Deneme" sheetId="1" r:id="rId1"/></sheets></workbook>""",
+            "xl/workbook.xml" to """<?xml version="1.0" encoding="UTF-8"?><workbook xmlns="$NS" xmlns:r="$REL">${if (date1904) "<workbookPr date1904=\"1\"/>" else ""}<sheets><sheet name="Deneme" sheetId="1" r:id="rId1"/></sheets></workbook>""",
             "xl/_rels/workbook.xml.rels" to """<?xml version="1.0" encoding="UTF-8"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="$REL/worksheet" Target="worksheets/sheet1.xml"/></Relationships>""",
             "xl/worksheets/sheet1.xml" to """<?xml version="1.0" encoding="UTF-8"?><worksheet xmlns="$NS"><sheetData>$sheetData</sheetData></worksheet>""",
         )
