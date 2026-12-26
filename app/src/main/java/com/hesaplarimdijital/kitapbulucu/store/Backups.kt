@@ -19,11 +19,11 @@ class Backups(private val dir: File, private val keep: Int = KEEP) {
         val folder = File(dir, owner.name)
         folder.mkdirs()
         val stamp = FORMAT.format(Date(at))
-        var target = File(folder, "$stamp.xlsx")
-        var n = 1
-        while (target.exists()) target = File(folder, "$stamp-${n++}.xlsx")
+        // numbered after the last one of this second, never into a gap: the oldest of them may be gone already
+        val last = list(owner).filter { it.file.name.startsWith(stamp) }.maxOfOrNull { numberOf(it.file) }
+        val target = File(folder, if (last == null) "$stamp.xlsx" else "$stamp-${last + 1}.xlsx")
         target.writeBytes(bytes)
-        prune(owner)
+        prune(owner, target)
         return target
     }
 
@@ -31,15 +31,20 @@ class Backups(private val dir: File, private val keep: Int = KEEP) {
     fun list(owner: Owner): List<Backup> =
         File(dir, owner.name).listFiles { f -> f.isFile && f.name.endsWith(".xlsx") }
             ?.map { Backup(it, it.lastModified()) }
-            ?.sortedByDescending { it.file.name }
+            // "…-120000.xlsx", then "…-120000-1.xlsx" made in the same second: the number counts, not the letters
+            ?.sortedWith(compareByDescending<Backup> { it.file.name.take(STAMP_LENGTH) }.thenByDescending { numberOf(it.file) })
             .orEmpty()
 
-    private fun prune(owner: Owner) {
-        list(owner).drop(keep).forEach { it.file.delete() }
+    private fun numberOf(file: File): Int = file.name.drop(STAMP_LENGTH).removeSuffix(".xlsx").removePrefix("-").toIntOrNull() ?: 0
+
+    /** Drops the oldest beyond [keep], never the copy just [made] (the device's clock may have been set back). */
+    private fun prune(owner: Owner, made: File) {
+        list(owner).filter { it.file != made }.drop(keep - 1).forEach { it.file.delete() }
     }
 
     companion object {
         const val KEEP = 10
+        private const val STAMP_LENGTH = 17
         private val FORMAT get() = SimpleDateFormat("yyyy-MM-dd-HHmmss", Locale.ROOT)
     }
 }
