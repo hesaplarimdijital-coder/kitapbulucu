@@ -132,8 +132,12 @@ data class ShelfTarget(val owner: Owner, val shelf: String?, val id: String = UU
 /** The add-books results on DeX and tablet scroll inside this height, so the shelf stays in view under them. */
 private val RESULTS_HEIGHT = 300.dp
 
-/** What an open shelf's table keeps of a short window while books are being added: its header and two rows. */
+/**
+ * What an open shelf's table keeps of a short window while books are being added: its header and
+ * two rows, and by touch the "Seç" button above them too.
+ */
 private val TABLE_KEPT = 150.dp
+private val TABLE_KEPT_TOUCH = 210.dp
 
 /** The least the add-books panel gets there: the field, "put all" and two results. */
 private val PANEL_LEAST = 250.dp
@@ -285,7 +289,8 @@ fun ShelvesScreen(
                         val rows = remember(group.books, owner) { group.books.map { LibraryRow(owner, it.index, it.value) } }
                         // the add-books panel and the shelf's table share what is left under the buttons
                         BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
-                            val panelHeight = if (rows.isEmpty()) maxHeight else (maxHeight - TABLE_KEPT).coerceAtLeast(PANEL_LEAST)
+                            val kept = if (DeskTheme.inputMode == InputMode.Pointer) TABLE_KEPT else TABLE_KEPT_TOUCH
+                            val panelHeight = if (rows.isEmpty()) maxHeight else (maxHeight - kept).coerceAtLeast(PANEL_LEAST)
                             Column(Modifier.fillMaxSize()) {
                                 if (!group.isUnshelved) {
                                     AnimatedVisibility(
