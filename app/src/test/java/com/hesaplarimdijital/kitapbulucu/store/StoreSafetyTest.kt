@@ -1,0 +1,521 @@
+package com.hesaplarimdijital.kitapbulucu.store
+
+import android.content.Context
+import android.net.Uri
+import androidx.test.core.app.ApplicationProvider
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import com.hesaplarimdijital.kitapbulucu.model.Book
+import com.hesaplarimdijital.kitapbulucu.model.BookTable
+import com.hesaplarimdijital.kitapbulucu.model.Owner
+import com.hesaplarimdijital.kitapbulucu.xlsx.SheetSpec
+import com.hesaplarimdijital.kitapbulucu.xlsx.XlsxReader
+import com.hesaplarimdijital.kitapbulucu.xlsx.XlsxWriter
+import kotlinx.coroutines.CoroutineExceptionHandler
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Ignore
+import org.junit.Rule
+import org.junit.Test
+import org.junit.rules.TemporaryFolder
+import org.junit.runner.RunWith
+
+/**
+ * The ways a file, a provider, another person or a second tap can come between the app and a safe
+ * write (ARCHITECTURE 7). Everything runs inline; [Docs] fails where a real provider could.
+ */
+@RunWith(AndroidJUnit4::class)
+class StoreSafetyTest {
+
+    @get:Rule
+    val folder = TemporaryFolder()
+
+    private val dadUri: Uri = Uri.parse("content://test/Babam.xlsx")
+    private val meUri: Uri = Uri.parse("content://test/Benim.xlsx")
+
+    /** [FakeDocuments] plus the ways a real provider fails half-way; each hook works once. */
+    private class Docs(private val inner: FakeDocuments = FakeDocuments()) : Documents by inner {
+        val bytes get() = inner.bytes
+        val infos get() = inner.infos
+        val readOnly = HashSet<Uri>()
+        /** The next write empties the document and fails, as "wt" does when the space runs out. */
+        var emptyOnWrite = false
+        /** The next write arrives, but the document cannot be read right after it. */
+        var failReadBack = false
+        /** The next read gives the bytes as they are, then runs this before anything else happens. */
+        var afterRead: (() -> Unit)? = null
+        var afterWrite: (() -> Unit)? = null
+        var crash: RuntimeException? = null
+        private var failNextRead = false
+
+        override fun readBytes(uri: Uri, maxBytes: Int): ByteArray {
+            crash?.let { throw it }
+            if (failNextRead) {
+                failNextRead = false
+                throw DocumentException(DocumentFailure.IO, "read back failed")
+            }
+            val result = inner.readBytes(uri, maxBytes)
+            afterRead?.let { hook -> afterRead = null; hook() }
+            return result
+        }
+
+        override fun writeBytes(uri: Uri, bytes: ByteArray) {
+            if (uri in readOnly) throw DocumentException(DocumentFailure.NO_PERMISSION, "view only")
+            if (emptyOnWrite) {
+                emptyOnWrite = false
+                inner.bytes[uri] = ByteArray(0)
+                throw DocumentException(DocumentFailure.IO, "no space left")
+            }
+            inner.writeBytes(uri, bytes)
+            afterWrite?.let { hook -> afterWrite = null; hook() }
+            if (failReadBack) {
+                failReadBack = false
+                failNextRead = true
+            }
+        }
+    }
+
+    private val docs = Docs()
+    private var now = 1_700_000_000_000L
+    private val escaped = ArrayList<Throwable>()
+
+    private fun links() = FileLinks(ApplicationProvider.getApplicationContext<Context>().getSharedPreferences("safety", Context.MODE_PRIVATE))
+    private fun cache() = LibraryCache(folder.root.resolve("library"))
+    private fun store() = LibraryStore(
+        links(), docs, cache(), CoroutineScope(Dispatchers.Unconfined + CoroutineExceptionHandler { _, e -> escaped.add(e) }), io = Dispatchers.Unconfined, clock = { now },
+    )
+
+    private fun workbook(vararg books: Book, sheet: String = "Babam", extra: List<String> = emptyList()): ByteArray =
+        XlsxWriter.write(listOf(BookTable(books.toList(), extra).toSheetSpec(sheet)))
+
+    /** A sheet written by hand: the cells as given, no header row of the app's own. */
+    private fun rawSheet(vararg rows: List<String>): ByteArray = XlsxWriter.write(listOf(SheetSpec.plain("Liste", rows.toList())))
+
+    private fun put(owner: Owner, bytes: ByteArray) {
+        val uri = if (owner == Owner.DAD) dadUri else meUri
+        links().set(owner, uri, uri.lastPathSegment)
+        docs.bytes[uri] = bytes
+    }
+
+    private fun started(dad: ByteArray? = null, me: ByteArray? = null): LibraryStore {
+        dad?.let { put(Owner.DAD, it) }
+        me?.let { put(Owner.ME, it) }
+        return store().also { it.start() }
+    }
+
+    private fun file(uri: Uri = dadUri): BookTable = BookTable.parse(XlsxReader.read(docs.bytes.getValue(uri).inputStream()).filledSheets.first())!!.table
+    private fun fileBooks(uri: Uri = dadUri): List<Book> = file(uri).books
+
+    private fun moved(from: Owner, book: Book, to: Owner): List<Change> {
+        val add = Change.Add(to, book)
+        return listOf(add, Change.Remove(from, book, waitFor = add.id))
+    }
+
+    /** From another thread, as the screen would while the store works. */
+    private fun meanwhile(action: () -> Unit) = Thread(action).run { start(); join() }
+
+    private val alfa = Book("Alfa Kitabı", "Yazar Bir", "A1")
+    private val beta = Book("Beta Kitabı", "Yazar İki", "B2")
+    private val gama = Book("Gama Kitabı", "Yazar Üç", "C3")
+
+    // ------------------------------------------------------------------ columns without a name
+
+    @Ignore("fix-store stage B: S-2")
+    @Test
+    fun anUnnamedColumnMayLoseItsLastText() {
+        val store = started(rawSheet(listOf("Kitap Adı", "Yazar", "", "Dil"), listOf("Alfa", "Bir", "ödünç", "tr"), listOf("Beta", "İki", "", "en")))
+        store.submit(Change.Remove(Owner.DAD, store.state(Owner.DAD).table!!.books[0]))
+        assertNull(store.state(Owner.DAD).writeFailure)
+        assertEquals(listOf(Book("Beta", "İki", extra = listOf("en"))), fileBooks())
+        assertEquals(listOf("Dil"), store.state(Owner.DAD).table!!.extraHeaders)
+    }
+
+    // ------------------------------------------------------------------ a document that lost its content
+
+    @Ignore("fix-store stage B: S-3")
+    @Test
+    fun anEmptiedDocumentIsNotTakenForANewList() {
+        val store = started(workbook(alfa, beta))
+        docs.bytes[dadUri] = ByteArray(0) // outside the app
+        store.submit(Change.Add(Owner.DAD, gama))
+        assertEquals(WriteFailure.CANNOT_READ, store.state(Owner.DAD).writeFailure)
+        assertEquals(LoadFailure.DAMAGED, store.state(Owner.DAD).failure)
+        assertEquals(0, docs.bytes.getValue(dadUri).size) // nothing was written over it
+        assertEquals(listOf(alfa, beta, gama), store.state(Owner.DAD).table!!.books)
+        assertEquals(1, store.pendingChanges(Owner.DAD).size)
+    }
+
+    // ------------------------------------------------------------------ other people's copies
+
+    @Ignore("fix-store stage B: S-5")
+    @Test
+    fun undoingAnAddLeavesTheCopyTheOtherPersonAdded() {
+        val store = started(workbook(alfa))
+        docs.bytes[dadUri] = workbook(alfa, gama.copy(shelf = "")) // the father added the book meanwhile
+        store.submit(Change.Add(Owner.DAD, gama.copy(shelf = "")), "ekle")
+        assertEquals(2, fileBooks().first { it.title == gama.title }.copies)
+        store.undo()
+        assertEquals(listOf(alfa, gama.copy(shelf = "")), fileBooks())
+    }
+
+    @Ignore("fix-store stage B: S-5")
+    @Test
+    fun deletingABookLeavesTheCopiesAddedMeanwhile() {
+        val store = started(workbook(alfa, beta))
+        docs.bytes[dadUri] = workbook(alfa.copy(copies = 3), beta)
+        store.submit(Change.Remove(Owner.DAD, alfa))
+        assertEquals(listOf(alfa.copy(copies = 2), beta), fileBooks())
+        assertEquals(1, store.notices.value.filterIsInstance<StoreNotice.ChangesLanded>().size) // and the user is told
+    }
+
+    // ------------------------------------------------------------------ links
+
+    @Ignore("fix-store stage B: S-6")
+    @Test
+    fun oneFileCannotBeBothLists() {
+        val store = started(workbook(alfa, beta))
+        store.relink(Owner.ME, dadUri, "Babam.xlsx")
+        assertNull(links().link(Owner.ME))
+        assertEquals(LoadStatus.NOT_LINKED, store.state(Owner.ME).status)
+    }
+
+    @Ignore("fix-store stage B: S-17")
+    @Test
+    fun aFileChosenDuringAReadIsNotForgotten() {
+        val right = Uri.parse("content://test/Dogru.xlsx")
+        docs.bytes[right] = workbook(beta)
+        docs.bytes[dadUri] = workbook(alfa)
+        docs.infos[dadUri] = DocumentInfo("Yanlış.xlsx", null, null)
+        docs.infos[right] = DocumentInfo("Dogru.xlsx", null, null)
+        val store = started()
+        docs.afterRead = { meanwhile { store.relink(Owner.DAD, right, null) } }
+        store.relink(Owner.DAD, dadUri, null)
+        assertEquals(right, links().link(Owner.DAD)!!.uri)
+        assertEquals("Dogru.xlsx", links().link(Owner.DAD)!!.displayName)
+        assertEquals(listOf(beta), store.state(Owner.DAD).table!!.books)
+        assertNull(store.updated.value) // another file, not a changed one
+    }
+
+    // ------------------------------------------------------------------ unexpected errors
+
+    @Ignore("fix-store stage B: S-8")
+    @Test
+    fun anUnexpectedErrorIsAFailedReadNotACrash() {
+        val store = started(workbook(alfa))
+        docs.crash = IllegalStateException("provider")
+        store.refresh()
+        store.submit(Change.Add(Owner.DAD, gama))
+        assertEquals(emptyList<Throwable>(), escaped)
+        assertEquals(LoadStatus.FAILED, store.state(Owner.DAD).status)
+        docs.crash = null
+        store.refresh()
+        assertEquals(LoadStatus.READY, store.state(Owner.DAD).status)
+        assertEquals(listOf(alfa, gama), fileBooks())
+    }
+
+    // ------------------------------------------------------------------ writes that keep failing
+
+    @Ignore("fix-store stage B: S-13")
+    @Test
+    fun aListThatCannotBeWrittenIsStillRead() {
+        val store = started(workbook(alfa))
+        docs.readOnly.add(dadUri)
+        store.submit(Change.Add(Owner.DAD, gama))
+        docs.bytes[dadUri] = workbook(alfa, beta)
+        store.refresh()
+        val state = store.state(Owner.DAD)
+        assertEquals(listOf(alfa, beta, gama), state.table!!.books)
+        assertEquals(WriteFailure.NO_PERMISSION, state.writeFailure)
+        assertEquals(1, state.pendingChanges)
+        assertEquals(LoadStatus.READY, state.status)
+    }
+
+    @Ignore("fix-store stage B: S-13")
+    @Test
+    fun aCsvChosenWhileChangesWaitIsShown() {
+        val store = started(workbook(alfa))
+        docs.readOnly.add(dadUri)
+        store.submit(Change.Add(Owner.DAD, gama))
+        val csv = Uri.parse("content://test/liste.csv")
+        docs.bytes[csv] = "Kitap Adı;Yazar\nBeta;İki\n".toByteArray()
+        store.relink(Owner.DAD, csv, "liste.csv")
+        assertEquals(listOf(Book("Beta", "İki"), gama), store.state(Owner.DAD).table!!.books)
+        assertEquals(WriteFailure.NOT_XLSX, store.state(Owner.DAD).writeFailure)
+    }
+
+    @Ignore("fix-store stage B: S-12")
+    @Test
+    fun theOtherListsTroubleDoesNotHoldUpMine() {
+        val store = started(workbook(alfa), workbook(beta, sheet = "Benim"))
+        docs.readOnly.add(dadUri)
+        store.submitAll(moved(Owner.ME, beta, Owner.DAD), "taşı")
+        store.submit(Change.Add(Owner.ME, gama))
+        assertEquals(listOf(beta, gama), fileBooks(meUri)) // the moved book stays until the father's file has it
+        assertEquals(1, store.pendingChanges(Owner.ME).size)
+        store.submit(Change.Edit(Owner.ME, beta, beta.copy(note = "geri geldi"))) // the same book waits its turn
+        assertEquals(listOf(beta, gama), fileBooks(meUri))
+        docs.readOnly.clear()
+        store.refresh()
+        assertEquals(listOf(alfa, beta), fileBooks())
+        assertEquals(0, store.pendingChanges(Owner.ME).size)
+    }
+
+    @Ignore("fix-store stage B: S-14")
+    @Test
+    fun aPastedControlCharacterDoesNotBlockTheList() {
+        val store = started(workbook(alfa))
+        store.submit(Change.Add(Owner.DAD, Book("Yapış\u0002tırma \uD83D", "PDF\u0000", note = "\uFFFEnot")))
+        assertNull(store.state(Owner.DAD).writeFailure)
+        assertEquals(listOf(alfa, Book("Yapıştırma", "PDF", note = "not")), fileBooks())
+    }
+
+    @Ignore("fix-store stage B: S-14")
+    @Test
+    fun undoingAStepThatWasNeverWrittenLeavesNothingWaiting() {
+        val store = started(workbook(alfa), workbook(beta, sheet = "Benim"))
+        docs.readOnly.add(dadUri)
+        store.submit(Change.Add(Owner.DAD, gama), "ekle")
+        assertTrue(store.undo())
+        assertEquals(0, store.pendingChanges(Owner.DAD).size)
+        assertEquals(0, store.state(Owner.DAD).pendingChanges)
+        assertEquals(listOf(alfa), store.state(Owner.DAD).table!!.books)
+        store.submitAll(moved(Owner.ME, beta, Owner.DAD), "taşı")
+        store.undo()
+        assertEquals(0, store.pendingChanges(Owner.DAD).size + store.pendingChanges(Owner.ME).size)
+        assertEquals(listOf(beta), store.state(Owner.ME).table!!.books)
+        assertEquals(listOf(beta), fileBooks(meUri))
+    }
+
+    // ------------------------------------------------------------------ backups and undo
+
+    @Ignore("fix-store stage B: S-16")
+    @Test
+    fun aRestoredBackupEndsTheUndoHistory() {
+        val store = started(workbook(alfa, beta))
+        store.submit(Change.Remove(Owner.DAD, alfa), "sil")
+        store.restore(Owner.DAD, store.backups(Owner.DAD).first().file)
+        assertNull(store.lastStep.value)
+        assertFalse(store.canUndo)
+        assertFalse(store.undo())
+        assertEquals(listOf(alfa, beta), fileBooks())
+    }
+
+    @Ignore("fix-store stage B: S-16")
+    @Test
+    fun anotherFileEndsTheUndoHistory() {
+        val store = started(workbook(alfa, beta))
+        store.submit(Change.Remove(Owner.DAD, alfa), "sil")
+        val other = Uri.parse("content://test/Baska.xlsx")
+        docs.bytes[other] = workbook(alfa)
+        store.relink(Owner.DAD, other, null)
+        assertNull(store.lastStep.value)
+        assertFalse(store.undo())
+        assertEquals(listOf(alfa), fileBooks(other))
+    }
+
+    @Ignore("fix-store stage B: S-15")
+    @Test
+    fun aBackupRestoredDuringAWriteStays() {
+        val store = started(workbook(alfa, beta))
+        store.submit(Change.Remove(Owner.DAD, alfa))
+        val backup = store.backups(Owner.DAD).first().file
+        var restored: Boolean? = null
+        docs.afterRead = { meanwhile { store.restore(Owner.DAD, backup) { restored = it } } }
+        store.submit(Change.Add(Owner.DAD, gama))
+        assertEquals(true, restored)
+        assertEquals(listOf(alfa, beta), fileBooks())
+        assertEquals(listOf(alfa, beta), store.state(Owner.DAD).table!!.books)
+        assertEquals(0, store.pendingChanges(Owner.DAD).size)
+    }
+
+    // ------------------------------------------------------------------ export and notices
+
+    @Ignore("fix-store stage B: S-20")
+    @Test
+    fun anExportWaitsForTheLists() {
+        put(Owner.DAD, workbook(alfa))
+        val store = store() // the app was closed behind the file picker: nothing is read yet
+        val target = Uri.parse("content://test/Kitaplar.xlsx")
+        docs.bytes[target] = ByteArray(0)
+        var done: Boolean? = null
+        store.exportTo(target) { done = it }
+        assertEquals(true, done)
+        assertEquals(listOf(alfa), fileBooks(target))
+    }
+
+    @Ignore("fix-store stage B: S-20")
+    @Test
+    fun aListThatCannotBeReadIsNotExportedAsEmpty() {
+        put(Owner.DAD, workbook(alfa))
+        docs.bytes.remove(dadUri)
+        val store = started()
+        val target = Uri.parse("content://test/Kitaplar.xlsx")
+        var done: Boolean? = null
+        store.exportTo(target) { done = it }
+        assertEquals(false, done)
+        assertNull(docs.bytes[target])
+    }
+
+    @Ignore("fix-store stage B: S-25")
+    @Test
+    fun aWriteEndsTheProblemsItReplaced() {
+        val store = started(rawSheet(listOf("Kitap Adı", "Yazar", "Adet"), listOf("Alfa", "Bir", "2 tane")))
+        assertEquals(1, store.state(Owner.DAD).problems.size)
+        store.submit(Change.Add(Owner.DAD, gama))
+        assertEquals(emptyList<BookTable.Problem>(), store.state(Owner.DAD).problems)
+    }
+
+    // ------------------------------------------------------------------ the same book in two rows
+
+    @Ignore("fix-store stage B: S-11")
+    @Test
+    fun undoingADeletePutsTheRowBackNextToItsTwin() {
+        val twin = alfa.copy(shelf = "Z9", note = "ikinci", isbn = "9780000000001")
+        val store = started(workbook(alfa, twin))
+        store.submit(Change.Remove(Owner.DAD, twin), "sil")
+        assertEquals(listOf(alfa), fileBooks())
+        store.undo()
+        assertEquals(setOf(alfa, twin), fileBooks().toSet())
+        assertEquals(2, fileBooks().size)
+    }
+
+    @Ignore("fix-store stage B: S-19")
+    @Test
+    fun aBookMovedOntoItsTwinBringsItsDetails() {
+        val book = Book("Kar", "X", "A1", isbn = "978", note = "Dedemden kaldı")
+        val mine = Book("Kar", "X", note = "Ciltli")
+        val store = started(workbook(book), workbook(mine, sheet = "Benim"))
+        store.submitAll(moved(Owner.DAD, book, Owner.ME), "taşı")
+        assertEquals(listOf(Book("Kar", "X", "A1", copies = 2, isbn = "978", note = "Ciltli; Dedemden kaldı")), fileBooks(meUri))
+        store.undo()
+        assertEquals(listOf(mine), fileBooks(meUri))
+        assertEquals(listOf(book), fileBooks())
+    }
+
+    // ------------------------------------------------------------------ writes that were not confirmed
+
+    @Ignore("fix-store stage B: S-4")
+    @Test
+    fun anAddThatReachedTheFileIsNotMadeTwice() {
+        val store = started(workbook(alfa, beta))
+        docs.failReadBack = true
+        store.submit(Change.Add(Owner.DAD, gama))
+        store.refresh()
+        assertEquals(listOf(alfa, beta, gama), fileBooks())
+        assertEquals(listOf(alfa, beta, gama), store.state(Owner.DAD).table!!.books)
+        assertNull(store.state(Owner.DAD).writeFailure)
+        assertEquals(0, store.state(Owner.DAD).pendingChanges)
+    }
+
+    @Ignore("fix-store stage B: S-4")
+    @Test
+    fun aRemoveThatReachedTheFileDoesNotTakeTheTwin() {
+        val twin = alfa.copy(shelf = "Z9", note = "ikinci")
+        val store = started(workbook(alfa, twin, beta))
+        docs.failReadBack = true
+        store.submit(Change.Remove(Owner.DAD, alfa))
+        store.refresh()
+        assertEquals(listOf(twin, beta), fileBooks())
+    }
+
+    @Ignore("fix-store stage B: S-4")
+    @Test
+    fun aNewTitleThatReachedTheFileIsNotAddedAgain() {
+        val store = started(workbook(alfa, beta))
+        docs.failReadBack = true
+        store.submit(Change.Edit(Owner.DAD, alfa, alfa.copy(title = "Bambaşka")))
+        store.refresh()
+        assertEquals(listOf(alfa.copy(title = "Bambaşka"), beta), fileBooks())
+    }
+
+    @Ignore("fix-store stage B: S-4")
+    @Test
+    fun aKilledAppDoesNotWriteTheSameChangeAgain() {
+        val library = folder.root.resolve("library")
+        val atDeath = folder.root.resolve("at-death")
+        started(workbook(alfa, beta)).apply {
+            docs.afterWrite = { library.copyRecursively(atDeath) }
+            submit(Change.Add(Owner.DAD, gama))
+        }
+        library.deleteRecursively()
+        atDeath.copyRecursively(library) // the app's own storage as it was when the process died
+        store().start()
+        assertEquals(listOf(alfa, beta, gama), fileBooks())
+    }
+
+    @Ignore("fix-store stage B: S-3")
+    @Test
+    fun aWriteCutShortIsFinishedByTheNextOne() {
+        val store = started(workbook(alfa, beta))
+        docs.emptyOnWrite = true
+        store.submit(Change.Add(Owner.DAD, gama))
+        assertEquals(WriteFailure.CANNOT_WRITE, store.state(Owner.DAD).writeFailure)
+        store.refresh()
+        assertEquals(listOf(alfa, beta, gama), fileBooks())
+        assertNull(store.state(Owner.DAD).writeFailure)
+    }
+
+    @Ignore("fix-store stage B: S-3")
+    @Test
+    fun aWriteCutShortIsFinishedAfterARestart() {
+        started(workbook(alfa, beta)).apply {
+            docs.emptyOnWrite = true
+            submit(Change.Add(Owner.DAD, gama))
+        }
+        val store = store()
+        store.start()
+        assertEquals(listOf(alfa, beta, gama), fileBooks())
+        assertNotNull(store.state(Owner.DAD).table)
+    }
+
+    @Ignore("fix-store stage B: S-4")
+    @Test
+    fun aSaveOnTopOfAnUnconfirmedWriteKeepsBoth() {
+        val store = started(workbook(alfa, beta))
+        val delta = Book("Delta Kitabı", "Yazar Dört")
+        docs.failReadBack = true
+        store.submit(Change.Add(Owner.DAD, gama))
+        docs.bytes[dadUri] = workbook(alfa, beta, gama, delta)
+        store.refresh()
+        assertEquals(listOf(alfa, beta, gama, delta), fileBooks())
+    }
+
+    @Test
+    fun aSaveInsteadOfAnUnconfirmedWriteStillGetsTheChange() {
+        val store = started(workbook(alfa, beta))
+        val delta = Book("Delta Kitabı", "Yazar Dört")
+        docs.failReadBack = true
+        store.submit(Change.Add(Owner.DAD, gama))
+        docs.bytes[dadUri] = workbook(alfa, beta, delta)
+        store.refresh()
+        assertEquals(listOf(alfa, beta, delta, gama), fileBooks())
+    }
+
+    @Ignore("fix-store stage B: S-22")
+    @Test
+    fun aSaveBetweenTheReadAndTheWriteIsKept() {
+        val store = started(workbook(alfa))
+        docs.afterRead = { docs.bytes[dadUri] = workbook(alfa, beta) }
+        store.submit(Change.Add(Owner.DAD, gama))
+        assertEquals(listOf(alfa, beta, gama), fileBooks())
+    }
+
+    // ------------------------------------------------------------------ sheets
+
+    @Ignore("fix-store stage B: S-18")
+    @Test
+    fun aRenamedSheetIsNotReplacedByAnother() {
+        val old = BookTable(listOf(beta)).toSheetSpec("Eski")
+        fun file(name: String) = XlsxWriter.write(listOf(old, BookTable(listOf(alfa)).toSheetSpec(name)))
+        val store = started(file("Kitaplar"))
+        store.chooseSheet(Owner.DAD, "Kitaplar")
+        assertEquals(listOf(alfa), store.state(Owner.DAD).table!!.books)
+        docs.bytes[dadUri] = file("Kitaplar 2026")
+        store.refresh()
+        assertEquals(listOf(alfa), store.state(Owner.DAD).table!!.books)
+    }
+}
