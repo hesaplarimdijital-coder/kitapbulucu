@@ -90,5 +90,5 @@ object LibraryTexts {
         }
     }
 
-    private fun dateText(at: Long): String = DateFormat.getDateInstance(DateFormat.MEDIUM, Locale("tr", "TR")).format(Date(at))
+    private fun dateText(at: Long): String = DateFormat.getDateInstance(DateFormat.MEDIUM, Locale.getDefault()).format(Date(at))
 }

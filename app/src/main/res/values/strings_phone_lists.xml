@@ -1,7 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- Phone layout of the Library and Shelves screens: top bar, sheets, rows. -->
 <resources>
-    <string name="touchlist_close">Close</string>
     <string name="touchlist_done">Done</string>
     <string name="touchlist_sort">Sort</string>
     <string name="touchlist_sort_title">By title</string>

@@ -2,7 +2,7 @@
 <resources>
     <!-- Settings: the one-time fix of titles and authors typed in capitals -->
     <string name="case_title">Fix titles and authors</string>
-    <string name="case_text">Turns titles and authors written all in capitals into the \'Fyodor Dostoyevski\' form. A backup is taken first; Undo takes it all back in one step.</string>
+    <string name="case_text">Turns titles and authors written all in capitals into the “Fyodor Dostoyevski” form. A backup is taken first; Undo takes it all back in one step.</string>
     <string name="case_button">Fix…</string>
     <string name="case_dialog_title">Fix titles and authors?</string>
     <string name="case_in_dad">%1$s books in MKE\'s list</string>

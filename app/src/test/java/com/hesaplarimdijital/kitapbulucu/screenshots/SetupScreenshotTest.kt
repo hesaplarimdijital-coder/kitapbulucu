@@ -157,6 +157,23 @@ class SetupScreenshotTest {
         }
     }
 
+    /** Setup opened again from Settings: the header offers the way back. */
+    private fun setupAgain(name: String, theme: ThemeMode, input: InputMode) {
+        val store = sampleStore()
+        val settings = sampleSettings().also { it.updateSetupDone(true); it.updateSetupDone(false) }
+        capture(name, theme, input) {
+            LargeWindowText(WidthClass.fromWidth(LocalConfiguration.current.screenWidthDp.toFloat())) {
+                SetupScreen(store, settings, rememberFilePicker(store), onMap = {}, onDone = {})
+            }
+        }
+    }
+
+    @Test @Config(qualifiers = "tr-w1920dp-h1080dp-mdpi")
+    fun setupAgainDexLight() = setupAgain("dex-light-setup-again", ThemeMode.Light, InputMode.Pointer)
+
+    @Test @Config(qualifiers = "tr-w411dp-h891dp-hdpi")
+    fun setupAgainPhoneDark() = setupAgain("phone-dark-setup-again", ThemeMode.Dark, InputMode.Touch)
+
     private fun mapping(name: String, theme: ThemeMode, input: InputMode) {
         val store = sampleStore()
         capture(name, theme, input) {

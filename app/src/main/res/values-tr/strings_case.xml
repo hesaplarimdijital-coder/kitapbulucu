@@ -2,7 +2,7 @@
 <resources>
     <!-- Ayarlar: tamamı büyük harfle yazılmış kitap adı ve yazarlarının bir kerelik düzeltilmesi -->
     <string name="case_title">Ad ve yazarları düzelt</string>
-    <string name="case_text">Tamamı büyük harfle yazılmış kitap adı ve yazarları \'Fyodor Dostoyevski\' biçimine çevirir. Önce yedek alınır; Geri al ile tek adımda geri alınır.</string>
+    <string name="case_text">Tamamı büyük harfle yazılmış kitap adı ve yazarları “Fyodor Dostoyevski” biçimine çevirir. Önce yedek alınır; Geri al ile tek adımda geri alınır.</string>
     <string name="case_button">Düzelt…</string>
     <string name="case_dialog_title">Ad ve yazarlar düzeltilsin mi?</string>
     <string name="case_in_dad">MKE\'nin listesinde %1$s kitap</string>

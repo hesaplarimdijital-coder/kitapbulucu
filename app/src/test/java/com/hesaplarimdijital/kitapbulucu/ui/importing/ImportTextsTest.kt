@@ -44,7 +44,7 @@ class ImportTextsTest {
     fun theSummaryCountsEveryKind() {
         val plan = MergePlan.Plan(Owner.ME, listOf(Book("A", "")), emptyList(), listOf(Book("B", ""), Book("C", "")), emptyList(), mergedDuplicates = 2)
         assertEquals(
-            "1 yeni, 0 değişen, 2 dosyada olmayan kitap; 0 soru. Dosyada aynı kitabın 2 tekrar eden satırı tek satır oldu.",
+            "Yeni: 1 · Değişen: 0 · Dosyada olmayan: 2 · Soru: 0\nDosyada tekrar eden 2 satır birleştirildi.",
             ImportTexts.summary(resources, plan),
         )
     }
