@@ -248,4 +248,61 @@ class ShelvesScreenTest {
         back()
         shown("S38")
     }
+
+    // ---------------------------------------------------------------- adding books
+
+    private val vitrin get() = ShelfTarget(Owner.ME, "VITRIN")
+
+    private fun onVitrin() = store.state(Owner.ME).table!!.books.count { it.shelf == "VITRIN" }
+
+    private fun everyResultIsReachableAndPutAllTakesAll(width: WidthClass) {
+        shell(Routes.SHELVES, width, shelf = vitrin, query = "kalem")
+        val all = "70 sonucun hepsini VITRIN rafına koy"
+        shown(all)
+        scrollTo("Kalem 070")
+        shown("Kalem 070")
+        click(all)
+        shown("70 kitap VITRIN rafına konsun mu?")
+        click("Rafa koy")
+        assertEquals(71, onVitrin())
+    }
+
+    @Test @Config(qualifiers = DEX)
+    fun widePutAllTakesEveryResult() = everyResultIsReachableAndPutAllTakesAll(WidthClass.ExtraLarge)
+
+    @Test @Config(qualifiers = PHONE)
+    fun phonePutAllTakesEveryResult() = everyResultIsReachableAndPutAllTakesAll(WidthClass.Compact)
+
+    private fun shelfTableStaysInView(input: InputMode) {
+        shell(Routes.SHELVES, WidthClass.Expanded, input, shelf = vitrin, query = "kalem")
+        shown("Vitrindeki Kitap")
+        shown("70 sonucun hepsini VITRIN rafına koy")
+        shown("Kalem 001")
+        shown("Kalem 002")
+    }
+
+    @Test @Config(qualifiers = TABLET)
+    fun tabletShelfTableStaysInViewByTouch() = shelfTableStaysInView(InputMode.Touch)
+
+    @Test @Config(qualifiers = TABLET)
+    fun tabletShelfTableStaysInViewWithAMouse() = shelfTableStaysInView(InputMode.Pointer)
+
+    @Test @Config(qualifiers = DEX)
+    fun arrowKeysReachResultsBeyondTheFirstScreen() {
+        shell(Routes.SHELVES, WidthClass.ExtraLarge, shelf = vitrin, query = "kalem")
+        val field = compose.onNode(hasSetTextAction())
+        repeat(29) { field.performKeyInput { pressKey(Key.DirectionDown) } }
+        compose.waitForIdle()
+        shown("Kalem 030")
+        repeat(29) { field.performKeyInput { pressKey(Key.DirectionUp) } }
+        compose.waitForIdle()
+        shown("Kalem 001")
+        repeat(14) { field.performKeyInput { pressKey(Key.DirectionDown) } }
+        field.performKeyInput { pressKey(Key.Enter) }
+        compose.waitForIdle()
+        // it stands on DEPO, so the move is asked first
+        shown("DEPO rafından VITRIN rafına taşınsın mı?")
+        click("Taşı")
+        assertEquals("VITRIN", store.state(Owner.ME).table!!.books.first { it.title == "Kalem 015" }.shelf)
+    }
 }
