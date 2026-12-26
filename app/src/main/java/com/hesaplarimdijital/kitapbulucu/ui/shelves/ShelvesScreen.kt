@@ -273,16 +273,9 @@ fun ShelvesScreen(
                                     primary = !adding,
                                 )
                                 DeskButton(stringResource(R.string.shelves_rename), { renaming = group })
-                                if (group.canDelete) {
+                                // with books on the shelf the tap says why it cannot be deleted
+                                if (group.canDelete || group.books.isNotEmpty()) {
                                     DeskButton(stringResource(R.string.shelves_delete), { deleting = group }, icon = DeskIcons.Delete)
-                                } else if (group.books.isNotEmpty()) {
-                                    DeskButton(stringResource(R.string.shelves_delete), {}, icon = DeskIcons.Delete, enabled = false)
-                                    Text(
-                                        stringResource(R.string.shelves_delete_only_empty),
-                                        style = DeskTheme.type.label,
-                                        color = colors.textSecondary,
-                                        modifier = Modifier.align(Alignment.CenterVertically),
-                                    )
                                 }
                             }
                         }
@@ -389,7 +382,15 @@ fun ShelvesScreen(
             onDismiss = { renaming = null },
         )
     }
-    deleting?.let { group ->
+    deleting?.takeIf { !it.canDelete }?.let {
+        ConfirmDialog(
+            title = resources.getString(R.string.shelves_not_empty_title),
+            text = resources.getString(R.string.shelves_not_empty_text),
+            actions = listOf(DialogAction(resources.getString(R.string.shelves_not_empty_ok), primary = true) {}),
+            onDismiss = { deleting = null },
+        )
+    }
+    deleting?.takeIf { it.canDelete }?.let { group ->
         ConfirmDialog(
             title = resources.getString(R.string.shelves_delete_title, group.shelf),
             text = resources.getString(R.string.shelves_delete_text),
@@ -469,11 +470,7 @@ private fun PhoneShelves(
             } else {
                 listOfNotNull(
                     TopBarAction(TouchIcons.Pencil, stringResource(R.string.shelves_rename), { onRename(group) }),
-                    when {
-                        group.canDelete -> TopBarAction(DeskIcons.Delete, stringResource(R.string.shelves_delete), { onDelete(group) })
-                        group.books.isNotEmpty() -> TopBarAction(DeskIcons.Delete, stringResource(R.string.shelves_delete_blocked), {}, enabled = false)
-                        else -> null
-                    },
+                    if (group.canDelete || group.books.isNotEmpty()) TopBarAction(DeskIcons.Delete, stringResource(R.string.shelves_delete), { onDelete(group) }) else null,
                 )
             },
             title = if (group.isUnshelved) stringResource(R.string.shelves_unshelved) else group.shelf,
@@ -645,9 +642,6 @@ private fun PhoneShelfDetail(
                     ) {
                         if (group.note.isNotEmpty()) Text(group.note, style = DeskTheme.type.bodyStrong, color = colors.text)
                         Text(listLabel + " · " + shelfCount(group), style = DeskTheme.type.label, color = colors.textSecondary)
-                        if (!group.isUnshelved && group.books.isNotEmpty()) {
-                            Text(stringResource(R.string.shelves_delete_only_empty), style = DeskTheme.type.labelSmall, color = colors.textSecondary)
-                        }
                     }
                 }
                 if (rows.isEmpty() && !group.isUnshelved) {

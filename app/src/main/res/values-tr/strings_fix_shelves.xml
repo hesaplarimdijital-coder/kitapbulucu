@@ -2,7 +2,9 @@
 <resources>
     <!-- a shelf row's right-click menu -->
     <string name="shelves_open">Aç</string>
-    <!-- a shelf with books on it: deleting is shown, off, with the reason -->
+    <!-- a shelf with books on it: off in the row menu; "Rafı sil" on the open shelf explains -->
     <string name="shelves_delete_blocked">Rafı sil (raf boş değil)</string>
-    <string name="shelves_delete_only_empty">Yalnızca boş raf silinir.</string>
+    <string name="shelves_not_empty_title">Bu raf boş değil</string>
+    <string name="shelves_not_empty_text">Yalnızca boş raf silinir. Önce kitaplarını başka bir rafa koyun.</string>
+    <string name="shelves_not_empty_ok">Tamam</string>
 </resources>

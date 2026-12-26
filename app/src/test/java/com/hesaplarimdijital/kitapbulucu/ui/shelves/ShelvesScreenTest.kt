@@ -3,6 +3,7 @@ package com.hesaplarimdijital.kitapbulucu.ui.shelves
 import android.content.Context
 import android.net.Uri
 import androidx.activity.ComponentActivity
+import androidx.activity.ComponentDialog
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
@@ -67,6 +68,7 @@ import org.junit.rules.TemporaryFolder
 import org.junit.runner.RunWith
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
+import org.robolectric.shadows.ShadowDialog
 
 private const val PHONE = "tr-w411dp-h891dp-hdpi"
 private const val DEX = "tr-w1920dp-h1080dp-mdpi"
@@ -349,17 +351,50 @@ class ShelvesScreenTest {
         assertTrue(store.shelfCatalog.entries.value[Owner.ME].orEmpty().none { it.code == "BOŞ" })
     }
 
+    /** No sentence on the shelf's page: "Rafı sil" says why when it is asked for, and nothing is deleted. */
+    private fun assertExplains(tapDelete: () -> Unit, close: () -> Unit) {
+        absent("Yalnızca boş raf silinir")
+        tapDelete()
+        compose.waitForIdle()
+        shown("Bu raf boş değil")
+        shown("Yalnızca boş raf silinir. Önce kitaplarını başka bir rafa koyun.")
+        absent("silinsin mi?")
+        close()
+        compose.waitForIdle()
+        absent("Bu raf boş değil")
+        onShelfR5()
+    }
+
+    /** The system Back as the open dialog's window gets it. */
+    private fun backInDialog() {
+        compose.runOnUiThread { (ShadowDialog.getLatestDialog() as ComponentDialog).onBackPressedDispatcher.onBackPressed() }
+    }
+
+    /** Esc as a keyboard sends it to the dialog's window. */
+    private fun escapeInDialog() {
+        compose.runOnUiThread {
+            val dialog = ShadowDialog.getLatestDialog()
+            dialog.dispatchKeyEvent(android.view.KeyEvent(android.view.KeyEvent.ACTION_DOWN, android.view.KeyEvent.KEYCODE_ESCAPE))
+            dialog.dispatchKeyEvent(android.view.KeyEvent(android.view.KeyEvent.ACTION_UP, android.view.KeyEvent.KEYCODE_ESCAPE))
+        }
+    }
+
+    private val r5 get() = ShelfTarget(Owner.ME, "R5")
+
     @Test @Config(qualifiers = DEX)
     fun openShelfWithBooksSaysWhyItCannotBeDeleted() {
-        shell(Routes.SHELVES, WidthClass.ExtraLarge, shelf = ShelfTarget(Owner.ME, "R5"))
-        compose.onNodeWithText("Rafı sil").assertIsDisplayed().assertIsNotEnabled()
-        shown("Yalnızca boş raf silinir.")
+        shell(Routes.SHELVES, WidthClass.ExtraLarge, shelf = r5)
+        val delete = compose.onNodeWithText("Rafı sil").assertIsDisplayed().assertIsEnabled()
+        assertExplains({ delete.performClick() }) { click("Tamam") }
+        assertExplains({ delete.performClick() }) { backInDialog() }
+        assertExplains({ delete.performClick() }) { escapeInDialog() }
     }
 
     @Test @Config(qualifiers = PHONE)
     fun phoneOpenShelfWithBooksSaysWhyItCannotBeDeleted() {
-        shell(Routes.SHELVES, WidthClass.Compact, shelf = ShelfTarget(Owner.ME, "R5"))
-        compose.onNodeWithContentDescription("Rafı sil (raf boş değil)").assertIsDisplayed().assertIsNotEnabled()
-        shown("Yalnızca boş raf silinir.")
+        shell(Routes.SHELVES, WidthClass.Compact, shelf = r5)
+        val delete = compose.onNodeWithContentDescription("Rafı sil").assertIsDisplayed().assertIsEnabled()
+        assertExplains({ delete.performClick() }) { click("Tamam") }
+        assertExplains({ delete.performClick() }) { backInDialog() }
     }
 }
