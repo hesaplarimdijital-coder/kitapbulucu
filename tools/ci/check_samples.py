@@ -3,7 +3,8 @@
 Usage: check_samples.py SAMPLE_DIR
 
 - openpyxl must load every .xlsx, find a bold header in row 1 frozen at A2, text format on
-  the text columns and a number in the "Adet" column.
+  the text columns and a number in the "Adet" column. The to-buy sheet ("Alınacaklar") has exactly
+  its four columns, all text; Benim.xlsx must hold one next to the library.
 - LibreOffice (when `soffice` is installed) must convert every .xlsx to .csv without error,
   and the header must come through.
 Exits non-zero on the first problem; prints a GitHub Actions annotation.
@@ -17,6 +18,10 @@ import tempfile
 import openpyxl
 
 
+WISHES = "Alınacaklar"
+WISH_HEADER = ["Kitap Adı", "Yazar", "Yayınevi", "Not"]
+
+
 def fail(message):
     print(f"::error::{message}")
     sys.exit(1)
@@ -24,15 +29,20 @@ def fail(message):
 
 def check_openpyxl(path):
     wb = openpyxl.load_workbook(path)
+    if os.path.basename(path) == "Benim.xlsx" and wb.sheetnames != ["Benim", WISHES]:
+        fail(f"{path}: sheets are {wb.sheetnames}")
     for ws in wb.worksheets:
         header = [c.value for c in ws[1]]
-        if "Kitap Adı" not in header or "Adet" not in header:
+        if ws.title == WISHES:
+            if header != WISH_HEADER:
+                fail(f"{path} / {ws.title}: header row is {header}")
+        elif "Kitap Adı" not in header or "Adet" not in header:
             fail(f"{path} / {ws.title}: header row is {header}")
         if not all(c.font.bold for c in ws[1] if c.value):
             fail(f"{path} / {ws.title}: header is not bold")
         if ws.freeze_panes != "A2":
             fail(f"{path} / {ws.title}: header is not frozen (freeze_panes={ws.freeze_panes})")
-        adet = header.index("Adet") + 1
+        adet = header.index("Adet") + 1 if "Adet" in header else None
         for row in ws.iter_rows(min_row=2):
             for cell in row:
                 if cell.column == adet:

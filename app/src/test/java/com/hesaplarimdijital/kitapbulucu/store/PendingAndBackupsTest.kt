@@ -2,7 +2,9 @@ package com.hesaplarimdijital.kitapbulucu.store
 
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.hesaplarimdijital.kitapbulucu.model.Book
+import com.hesaplarimdijital.kitapbulucu.model.BookList
 import com.hesaplarimdijital.kitapbulucu.model.Owner
+import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -54,6 +56,27 @@ class PendingAndBackupsTest {
         // a file from before edits could wait
         file.writeText("""{"changes":[{"type":"edit","owner":"DAD","id":"e","at":1,"before":{"title":"Kar","copies":2},"after":{"title":"Kar"}}]}""")
         assertEquals(Change.Edit(Owner.DAD, Book("Kar", copies = 2), Book("Kar"), "e", 1L), PendingChanges(file).all().single())
+    }
+
+    @Test
+    fun whichListAChangeIsForSurvivesARestart() {
+        val file = File(folder.root, "pending.json")
+        val wish = Book("Kar Tanesi", "Orhan Pamir", extra = listOf("120"))
+        val changes = listOf(
+            Change.Add(Owner.ME, book, at = 5L),
+            Change.Add(Owner.ME, wish, at = 5L, list = BookList.WISHES),
+            Change.Add(Owner.ME, wish, at = 5L, list = BookList.WISHES, headings = listOf("Fiyat")),
+            Change.Edit(Owner.DAD, wish, wish.copy(note = "acil"), at = 6L, list = BookList.WISHES),
+            Change.Remove(Owner.ME, wish, at = 7L, waitFor = "x", list = BookList.WISHES),
+        )
+        assertEquals(changes, changes.map { ChangeJson.fromJson(JSONObject(ChangeJson.toJson(it).toString())) })
+        PendingChanges(file).addAll(changes.take(4))
+        assertEquals(changes.take(4), PendingChanges(file).all())
+        assertFalse(ChangeJson.toJson(changes[0]).has("list")) // a library change is stored as it always was
+
+        // a file from before the to-buy list, and a list this version does not know
+        file.writeText("""{"changes":[{"type":"add","owner":"ME","id":"a","at":1,"book":{"title":"Kar"}},{"type":"add","owner":"ME","id":"b","at":1,"list":"LOANS","book":{"title":"Kar"}}]}""")
+        assertEquals(listOf(Change.Add(Owner.ME, Book("Kar"), "a", 1L, BookList.LIBRARY)), PendingChanges(file).all())
     }
 
     @Test

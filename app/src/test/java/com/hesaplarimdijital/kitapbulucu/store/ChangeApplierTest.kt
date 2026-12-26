@@ -1,6 +1,7 @@
 package com.hesaplarimdijital.kitapbulucu.store
 
 import com.hesaplarimdijital.kitapbulucu.model.Book
+import com.hesaplarimdijital.kitapbulucu.model.BookList
 import com.hesaplarimdijital.kitapbulucu.model.BookTable
 import com.hesaplarimdijital.kitapbulucu.model.Owner
 import com.hesaplarimdijital.kitapbulucu.store.ChangeApplier.Outcome
@@ -31,6 +32,24 @@ class ChangeApplierTest {
         val signedSefil = sefil.copy(signed = true, copies = 1)
         assertEquals(listOf(Outcome.APPLIED), outcomes(Change.Add(Owner.DAD, signedSefil))) // a signed copy is its own row
         assertEquals(4, books(Change.Add(Owner.DAD, signedSefil)).size)
+    }
+
+    @Test
+    fun aWishIsListedOnceWhateverItsDetails() {
+        val wishes = BookTable(listOf(Book("Kar Tanesi", "Orhan Pamir", note = "Ali önerdi", extra = listOf("120"))), listOf("Fiyat"))
+        fun land(vararg changes: Change) = ChangeApplier.apply(wishes, changes.toList(), BookList.WISHES)
+        val again = Change.Add(Owner.ME, Book("KAR TANESİ", "orhan pamir", copies = 3, signed = true, note = "başka"), list = BookList.WISHES)
+        assertEquals(wishes.books, land(again).table.books)
+        assertEquals(emptyList<ChangeApplier.Note>(), land(again).surprises)
+        // found without the signed mark, and the title alone is not enough
+        assertEquals(0, land(Change.Remove(Owner.ME, Book("Kar Tanesi", "Orhan Pamir", signed = true), list = BookList.WISHES)).table.books.size)
+        assertEquals(listOf(Outcome.ALREADY_GONE), land(Change.Remove(Owner.ME, Book("Kar Tanesi"), list = BookList.WISHES)).notes.map { it.outcome })
+        // put back by undo: a row of its own unless the very same row is there, its cells under their own headings
+        val back = Change.Add(Owner.ME, Book("Kar Tanesi", "Orhan Pamir", extra = listOf("2", "90")), list = BookList.WISHES, headings = listOf("Adet", "Fiyat"))
+        assertEquals(listOf("Fiyat", "Adet"), land(back).table.extraHeaders)
+        assertEquals(listOf("90", "2"), land(back).table.books[1].extra)
+        val same = Change.Add(Owner.ME, wishes.books[0], list = BookList.WISHES, headings = listOf("Fiyat"))
+        assertEquals(1, land(same).table.books.size)
     }
 
     @Test
