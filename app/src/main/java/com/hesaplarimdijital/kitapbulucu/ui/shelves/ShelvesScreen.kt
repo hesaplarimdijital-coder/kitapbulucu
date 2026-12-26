@@ -214,7 +214,7 @@ fun ShelvesScreen(
         val dadShelves = rememberLazyListState()
         val myShelves = rememberLazyListState()
         Column(Modifier.fillMaxSize()) {
-            PageHeader(title, subtitle = stringResource(R.string.fill_left, Shelves.unshelvedCount(books)))
+            PageHeader(title, subtitle = unshelvedSubtitle(Shelves.unshelvedCount(books)))
             Row(Modifier.fillMaxWidth().padding(horizontal = dimens.pagePadding).padding(bottom = dimens.gapS), verticalAlignment = Alignment.CenterVertically) {
                 SegmentedChoice(Owner.entries.map { it to LibraryTexts.ownerLabel(resources, it) }, owner, {
                     owner = it
@@ -381,6 +381,10 @@ fun ShelvesScreen(
     }
 }
 
+/** How many books still lack a shelf; nothing once every book has one. */
+@Composable
+private fun unshelvedSubtitle(count: Int): String? = if (count > 0) stringResource(R.string.fill_left, count) else null
+
 // ------------------------------------------------------------------------------------ phone
 
 /**
@@ -449,7 +453,7 @@ private fun PhoneShelves(
     }
 
     Column(Modifier.fillMaxSize()) {
-        PageHeader(title, subtitle = stringResource(R.string.fill_left, unshelved))
+        PageHeader(title, subtitle = unshelvedSubtitle(unshelved))
         // list → shelf with Android's shared-axis transition; the predictive Back gesture shrinks the
         // open shelf with the finger. While books are being added or rows ticked, Back ends that first
         // (the top bar's handler), so the shelf only takes Back when neither is going on.

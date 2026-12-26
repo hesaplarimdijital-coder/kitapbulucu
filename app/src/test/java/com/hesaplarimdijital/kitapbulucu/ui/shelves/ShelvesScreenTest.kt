@@ -305,4 +305,18 @@ class ShelvesScreenTest {
         click("Taşı")
         assertEquals("VITRIN", store.state(Owner.ME).table!!.books.first { it.title == "Kalem 015" }.shelf)
     }
+
+    // ---------------------------------------------------------------- subtitle
+
+    @Test @Config(qualifiers = DEX)
+    fun wideSaysNothingWhenEveryBookHasAShelf() {
+        shell(Routes.SHELVES, WidthClass.ExtraLarge)
+        absent("rafı yazılmamış")
+    }
+
+    @Test @Config(qualifiers = PHONE)
+    fun phoneSaysNothingWhenEveryBookHasAShelf() {
+        shell(Routes.SHELVES, WidthClass.Compact)
+        absent("rafı yazılmamış")
+    }
 }
