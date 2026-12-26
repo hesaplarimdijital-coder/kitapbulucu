@@ -195,6 +195,7 @@ class SearchIndexTest {
         assertEquals(listOf("Aşk ve Gurur Üzerine", "Ask"), found("aşk")) // below every real match, and "Maske" is none
         assertEquals(listOf("Çağ"), found("çag")) // half Turkish
         assertEquals(listOf("Çağ"), found("cağ"))
+        assertEquals(emptyList<String>(), found("ş")) // one letter is not flattened: it would bring every S
     }
 
     @Test

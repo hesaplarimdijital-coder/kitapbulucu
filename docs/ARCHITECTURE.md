@@ -155,7 +155,7 @@ Uygulandı (S-09): `text.Fold` (`turkish` = düzey 1, `ascii` = düzey 2, `words
 
 Uygulandı (inceleme sonrası düzeltmeler):
 
-- Türkçe harfli sorgu sözcüğü ayrıca ASCII'ye düzleştirilip aranır (tam ve önek; içerme değil, yoksa "aşk" her "maske"yi bulurdu): "suç" → "SUC", "çag" → "Çağ". Bu satırlar sorguyu düzleştirmeden bulunanların hepsinin altında, yakın eşleşmelerin üstündedir.
+- Türkçe harfli sorgu sözcüğü ayrıca ASCII'ye düzleştirilip aranır (iki harften başlayarak, tam ve önek; içerme değil, yoksa "aşk" her "maske"yi bulurdu): "suç" → "SUC", "çag" → "Çağ". Bu satırlar sorguyu düzleştirmeden bulunanların hepsinin altında, yakın eşleşmelerin üstündedir.
 - İçinde rakam olan sözcük `search`'te yazım hatası sayılmaz: "1984" "1985"i bulmaz, "yok" denir. `suggest` yine önerebilir.
 - Ara ekranı bütün sonuçları alıp sonra gruplar (`limit = Int.MAX_VALUE`); önce kesilince sayı yanlış çıkıyor ve kitabın ikinci sahibi düşebiliyordu. Grup anahtarı dizin kurulurken hesaplanır (`SearchHit.groupKey`).
 - Grup anahtarı (`BookGroups.key`), tam ad sıralaması ve ekleme formunun "zaten var" uyarısı noktalamaya bakmaz ("A.Hamdi" = "A. Hamdi"). Yazmanın hangi satırı bulduğunu belirleyen `ChangeApplier.identity` noktalamaya bakar.

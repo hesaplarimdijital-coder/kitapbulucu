@@ -165,9 +165,9 @@ class SearchIndex private constructor(
             }
         }
         // the list may have the word without its Turkish letters, or the query only some of them. Not inside
-        // words: "aşk" would find every "maske".
+        // words: "aşk" would find every "maske"; and not for one letter, where it only adds half the list.
         val flat = Fold.ascii(token)
-        if (flat != token) {
+        if (flat != token && token.length > 1) {
             i = lowerBound(flat)
             while (i < words.size && words[i].startsWith(flat)) {
                 offer(i, if (words[i].length == flat.length) KIND_FLAT_EXACT else KIND_FLAT_PREFIX, flattened = true)
