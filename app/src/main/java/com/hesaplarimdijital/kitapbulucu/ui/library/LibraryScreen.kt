@@ -34,7 +34,7 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.LazyListState
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -45,6 +45,7 @@ import androidx.compose.runtime.Stable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -204,32 +205,44 @@ enum class PhoneSort { TITLE, AUTHOR, SHELF, FILE }
  * [rows] in the [sort] order, Turkish alphabetical (Ç after C, I before İ). Books without an
  * author or a shelf come last in those orders; equal keys keep the order of the file.
  */
-internal fun sortRows(rows: List<LibraryRow>, sort: PhoneSort, collator: Collator = turkishCollator()): List<LibraryRow> {
-    if (sort == PhoneSort.FILE) return rows
+internal fun sortRows(rows: List<LibraryRow>, sort: PhoneSort, collator: Collator = turkishCollator()): List<LibraryRow> = when (sort) {
+    PhoneSort.TITLE -> sortRowsBy(rows, BookColumn.TITLE, true, collator)
+    PhoneSort.AUTHOR -> sortRowsBy(rows, BookColumn.AUTHOR, true, collator)
+    PhoneSort.SHELF -> sortRowsBy(rows, BookColumn.SHELF, true, collator)
+    PhoneSort.FILE -> rows
+}
+
+/**
+ * [rows] by one [column] of the table, up or down. Shelves go in natural order (A2 before A10); an
+ * empty author, shelf, publisher or year comes last both ways; equal rows go by title, then as in the
+ * file. Every sort key is worked out once per row: a list holds thousands of books.
+ */
+internal fun sortRowsBy(rows: List<LibraryRow>, column: BookColumn, ascending: Boolean, collator: Collator = turkishCollator()): List<LibraryRow> {
+    fun <T> directed(order: Comparator<T>): Comparator<T> = if (ascending) order else order.reversed()
     val titles = rows.associateWith { collator.getCollationKey(it.book.title.trim()) }
-    val byTitle = Comparator<LibraryRow> { a, b -> titles.getValue(a).compareTo(titles.getValue(b)) }.thenBy { it.position }
-    return when (sort) {
-        PhoneSort.TITLE -> rows.sortedWith(byTitle)
-        PhoneSort.AUTHOR -> {
-            val authors = rows.associateWith { collator.getCollationKey(it.book.author.trim()) }
-            rows.sortedWith(
-                compareBy<LibraryRow> { it.book.author.isBlank() }
-                    .then(Comparator { a, b -> authors.getValue(a).compareTo(authors.getValue(b)) })
-                    .then(byTitle),
-            )
-        }
-        PhoneSort.SHELF -> {
+    val title = Comparator<LibraryRow> { a, b -> titles.getValue(a).compareTo(titles.getValue(b)) }
+    fun text(value: (Book) -> String): Comparator<LibraryRow> {
+        val keys = rows.associateWith { collator.getCollationKey(value(it.book).trim()) }
+        return compareBy<LibraryRow> { value(it.book).isBlank() }
+            .then(directed(Comparator { a, b -> keys.getValue(a).compareTo(keys.getValue(b)) }))
+    }
+    val order: Comparator<LibraryRow> = when (column) {
+        BookColumn.TITLE -> directed(title)
+        BookColumn.AUTHOR -> text { it.author }
+        BookColumn.SHELF -> {
             // a list has a few hundred shelves at most: order those once, then rank the books by them
             val keys = rows.associateWith { Shelves.key(it.book.shelf) }
             val rank = keys.values.distinct().sortedWith(Shelves.NaturalOrder).withIndex().associate { it.value to it.index }
-            rows.sortedWith(
-                compareBy<LibraryRow> { it.book.shelf.isBlank() }
-                    .thenBy { rank.getValue(keys.getValue(it)) }
-                    .then(byTitle),
-            )
+            compareBy<LibraryRow> { it.book.shelf.isBlank() }.then(directed(compareBy { rank.getValue(keys.getValue(it)) }))
         }
-        PhoneSort.FILE -> rows
+        BookColumn.COPIES -> directed(compareBy { it.book.copies })
+        BookColumn.SIGNED -> directed(compareBy { it.book.signed })
+        BookColumn.PUBLISHER -> text { it.publisher }
+        BookColumn.YEAR -> text { it.year }
+        BookColumn.ISBN -> text { it.isbn }
+        BookColumn.NOTE -> text { it.note }
     }
+    return rows.sortedWith(order.then(title).thenBy { it.position })
 }
 
 internal fun turkishCollator(): Collator = Collator.getInstance(Locale("tr", "TR"))
@@ -309,7 +322,15 @@ private fun PhoneLibrary(
         title = stringResource(R.string.touchlist_sort),
         groups = listOf(
             ActionGroup(null, PhoneSort.entries.map { option ->
-                MenuEntry.Item(sortLabels.getValue(option), { sortName = option.name }, icon = if (option == sort) DeskIcons.Check else null)
+                MenuEntry.Item(
+                    sortLabels.getValue(option),
+                    {
+                        sortName = option.name
+                        // the list would stay with the book that was on top, wherever the new order puts it
+                        listState.requestScrollToItem(0)
+                    },
+                    icon = if (option == sort) DeskIcons.Check else null,
+                )
             }),
         ),
     )
@@ -647,7 +668,11 @@ private fun FactText(text: String) {
 fun BookTable(rows: List<LibraryRow>, actions: BookActions, onShelf: ((Owner, String) -> Unit)?, modifier: Modifier = Modifier) {
     val resources = LocalContext.current.resources
     val clipboard = LocalClipboardManager.current
-    var sort by remember { mutableStateOf<TableSort?>(null) }
+    // the column by its name (null: the file's order): the narrow table shows fewer columns
+    var sortColumn by rememberSaveable { mutableStateOf<String?>(null) }
+    var ascending by rememberSaveable { mutableStateOf(true) }
+    // the other person's list starts from its top
+    val listState = key(rows.firstOrNull()?.owner) { rememberLazyListState() }
     var selected by remember { mutableStateOf<Int?>(null) }
     // several rows (Ctrl/Shift click, Ctrl+A; on touch the "Seç" mode) for "Rafa koy…"
     var selection by remember { mutableStateOf<Set<Any>>(emptySet()) }
@@ -657,20 +682,13 @@ fun BookTable(rows: List<LibraryRow>, actions: BookActions, onShelf: ((Owner, St
         selected = null
     }
     val touch = DeskTheme.inputMode == InputMode.Touch
-    val collator = remember { Collator.getInstance(Locale("tr", "TR")) }
     val columns = rememberColumns()
+    val sorted = remember(rows, sortColumn, ascending) {
+        BookColumn.entries.firstOrNull { it.name == sortColumn }?.let { sortRowsBy(rows, it, ascending) } ?: rows
+    }
     BoxWithConstraints(modifier.fillMaxWidth()) {
         val narrow = maxWidth < 640.dp
-        val shown = if (narrow) listOf(columns[0], columns[2]) else columns
-        val sorted = remember(rows, sort, narrow) {
-            val current = sort ?: return@remember rows
-            val column = shown.getOrNull(current.column) ?: return@remember rows
-            val comparator: Comparator<LibraryRow> = when (column.title) {
-                BookColumn.COPIES.header -> compareBy { it.book.copies }
-                else -> Comparator { a, b -> collator.compare(column.value(a), column.value(b)) }
-            }
-            if (current.ascending) rows.sortedWith(comparator) else rows.sortedWith(comparator.reversed())
-        }
+        val shown = if (narrow) columns.filter { it.id in NarrowColumns } else columns
         val selectedRow = sorted.firstOrNull { it.position == selected }
         val chosen = sorted.filter { rowKey(it) in selection }
         Column(Modifier.fillMaxSize()) {
@@ -707,6 +725,7 @@ fun BookTable(rows: List<LibraryRow>, actions: BookActions, onShelf: ((Owner, St
             DenseTable(
                 columns = shown,
                 rows = sorted,
+                state = listState,
                 key = ::rowKey,
                 onRowClick = { row, _ -> selected = row.position },
                 selectedKeys = selection,
@@ -715,8 +734,13 @@ fun BookTable(rows: List<LibraryRow>, actions: BookActions, onShelf: ((Owner, St
                     if (keys.size == 1) selected = sorted.firstOrNull { rowKey(it) in keys }?.position
                 },
                 toggleOnClick = picking,
-                sort = sort,
-                onSortChange = { sort = it },
+                sort = shown.indexOfFirst { it.id == sortColumn }.takeIf { it >= 0 }?.let { TableSort(it, ascending) },
+                onSortChange = {
+                    sortColumn = shown[it.column].id
+                    ascending = it.ascending
+                    // the list would stay with the book that was on top, wherever the new order puts it
+                    listState.requestScrollToItem(0)
+                },
                 rowMenu = { row, _ ->
                     selected = row.position
                     // the kit keeps the selection when the menu opens on a selected row
@@ -768,6 +792,9 @@ private fun TableSelectionBar(count: Int, picking: Boolean, showPick: Boolean, o
     }
 }
 
+/** What a table narrower than 640 dp shows: the title and the shelf. */
+private val NarrowColumns = setOf(BookColumn.TITLE.name, BookColumn.SHELF.name)
+
 @Composable
 private fun rememberColumns(): List<TableColumn<LibraryRow>> {
     val yes = stringResource(R.string.add_yes)
@@ -775,14 +802,14 @@ private fun rememberColumns(): List<TableColumn<LibraryRow>> {
     val titleStyle = DeskTheme.type.bodyStrong.copy(fontFamily = AppFonts.Literata, fontWeight = FontWeight.Bold)
     return remember(yes, titleStyle) {
         listOf(
-            TableColumn(BookColumn.TITLE.header, ColumnWidth.Weight(3f), textStyle = titleStyle) { it.book.title },
-            TableColumn(BookColumn.AUTHOR.header, ColumnWidth.Weight(2f)) { it.book.author },
-            TableColumn(BookColumn.SHELF.header, ColumnWidth.Fixed(84.dp), mono = true) { it.book.shelf },
-            TableColumn(BookColumn.COPIES.header, ColumnWidth.Fixed(64.dp), alignEnd = true) { it.book.copies.toString() },
-            TableColumn(BookColumn.SIGNED.header, ColumnWidth.Fixed(72.dp)) { if (it.book.signed) yes else "" },
+            TableColumn(BookColumn.TITLE.header, id = BookColumn.TITLE.name, width = ColumnWidth.Weight(3f), textStyle = titleStyle) { it.book.title },
+            TableColumn(BookColumn.AUTHOR.header, id = BookColumn.AUTHOR.name, width = ColumnWidth.Weight(2f)) { it.book.author },
+            TableColumn(BookColumn.SHELF.header, id = BookColumn.SHELF.name, width = ColumnWidth.Fixed(84.dp), mono = true) { it.book.shelf },
+            TableColumn(BookColumn.COPIES.header, id = BookColumn.COPIES.name, width = ColumnWidth.Fixed(64.dp), alignEnd = true) { it.book.copies.toString() },
+            TableColumn(BookColumn.SIGNED.header, id = BookColumn.SIGNED.name, width = ColumnWidth.Fixed(72.dp)) { if (it.book.signed) yes else "" },
             // a tablet window with the rail (medium width) leaves these two out, so title and author keep their room
-            TableColumn(BookColumn.PUBLISHER.header, ColumnWidth.Weight(1.5f), hideBelow = WidthClass.Expanded) { it.book.publisher },
-            TableColumn(BookColumn.YEAR.header, ColumnWidth.Fixed(64.dp), hideBelow = WidthClass.Expanded) { it.book.year },
+            TableColumn(BookColumn.PUBLISHER.header, id = BookColumn.PUBLISHER.name, width = ColumnWidth.Weight(1.5f), hideBelow = WidthClass.Expanded) { it.book.publisher },
+            TableColumn(BookColumn.YEAR.header, id = BookColumn.YEAR.name, width = ColumnWidth.Fixed(64.dp), hideBelow = WidthClass.Expanded) { it.book.year },
         )
     }
 }
