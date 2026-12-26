@@ -90,7 +90,9 @@ fun ShelfFormDialog(
 ) {
     val colors = DeskTheme.colors
     val dimens = DeskTheme.dimens
-    var code by remember { mutableStateOf(initialCode.take(MAX_CODE)) }
+    // a code from the Excel file or the add form can be longer than the limit: it is never cut here
+    val maxCode = maxOf(MAX_CODE, initialCode.length)
+    var code by remember { mutableStateOf(initialCode) }
     var note by remember { mutableStateOf(initialNote.take(MAX_NOTE)) }
     var problem by remember { mutableStateOf<Shelves.NameProblem?>(null) }
     val focus = remember { FocusRequester() }
@@ -120,7 +122,7 @@ fun ShelfFormDialog(
             ) {
                 if (text != null) Text(text, style = DeskTheme.type.body, color = colors.textSecondary)
                 FormField(
-                    stringResource(R.string.shelves_code), code, { code = it.take(MAX_CODE); problem = null },
+                    stringResource(R.string.shelves_code), code, { code = limitCode(code, it, maxCode); problem = null },
                     modifier = Modifier.fillMaxWidth(), focusRequester = focus,
                     capitalization = KeyboardCapitalization.Characters, monospace = true, error = problem != null, onEnter = saveAndClose,
                 )
@@ -146,7 +148,7 @@ fun ShelfFormDialog(
         Column(verticalArrangement = Arrangement.spacedBy(dimens.gapM)) {
             if (text != null) Text(text, style = DeskTheme.type.body, color = colors.textSecondary)
             FormField(
-                stringResource(R.string.shelves_code), code, { code = it.take(MAX_CODE); problem = null },
+                stringResource(R.string.shelves_code), code, { code = limitCode(code, it, maxCode); problem = null },
                 modifier = Modifier.fillMaxWidth(), focusRequester = focus,
                 capitalization = KeyboardCapitalization.Characters, monospace = true, error = problem != null, onEnter = save,
             )
@@ -155,6 +157,16 @@ fun ShelfFormDialog(
         }
     }
     if (focusOnOpen) LaunchedEffect(Unit) { runCatching { focus.requestFocus() } }
+}
+
+/**
+ * What the code field holds after typing turns [current] into [next]: at most [max] characters.
+ * A full field takes nothing more, so typing inside a code never pushes its end off.
+ */
+private fun limitCode(current: String, next: String, max: Int): String = when {
+    next.length <= max -> next
+    current.length >= max -> current
+    else -> next.take(max)
 }
 
 @Composable
