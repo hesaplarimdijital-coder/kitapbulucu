@@ -1,5 +1,6 @@
 package com.hesaplarimdijital.kitapbulucu.ui.shelves
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
@@ -200,6 +201,12 @@ fun ShelvesScreen(
             onDelete = { deleting = it },
         )
     } else {
+        // Back first ends adding books, then closes the shelf; only from the list it leaves the
+        // screen. Registered before the shelf's content, so what is open in there goes first.
+        BackHandler(enabled = openShelf != null) { if (adding) adding = false else openShelf = null }
+        // one scroll position per list, held here so that it outlives an open shelf
+        val dadShelves = rememberLazyListState()
+        val myShelves = rememberLazyListState()
         Column(Modifier.fillMaxSize()) {
             PageHeader(title, subtitle = stringResource(R.string.fill_left, Shelves.unshelvedCount(books)))
             Row(Modifier.fillMaxWidth().padding(horizontal = dimens.pagePadding).padding(bottom = dimens.gapS), verticalAlignment = Alignment.CenterVertically) {
@@ -281,7 +288,7 @@ fun ShelvesScreen(
                             BookTable(rows, actions, onShelf = null, modifier = Modifier.weight(1f))
                         }
                     } else {
-                        val shelfList = rememberLazyListState()
+                        val shelfList = if (owner == Owner.DAD) dadShelves else myShelves
                         // with a mouse a thin scrollbar shows where the list is
                         LazyColumn(Modifier.fillMaxSize().verticalScrollbar(shelfList), state = shelfList) {
                             if (codes.isEmpty()) {

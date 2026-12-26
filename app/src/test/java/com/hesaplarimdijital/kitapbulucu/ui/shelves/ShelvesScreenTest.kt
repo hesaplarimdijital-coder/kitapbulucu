@@ -219,4 +219,33 @@ class ShelvesScreenTest {
         absent("Bütün raflar")
         absent("Aa Beşinci")
     }
+
+    // ---------------------------------------------------------------- Back and the list's place
+
+    @Test @Config(qualifiers = DEX)
+    fun wideBackEndsAddingThenClosesTheShelf() {
+        shell(Routes.SHELVES, WidthClass.ExtraLarge)
+        click("R5")
+        click("Kitap ekle")
+        shown("Bu rafa konacak kitabı arayın")
+        back()
+        absent("Bu rafa konacak kitabı arayın")
+        shown("Aa Beşinci")
+        back()
+        // the shelf list, not the search screen
+        shown("Yeni raf")
+        absent("Bütün raflar")
+    }
+
+    @Test @Config(qualifiers = DEX)
+    fun wideShelfListKeepsItsPlace() {
+        shell(Routes.SHELVES, WidthClass.ExtraLarge)
+        scrollTo("S38")
+        click("S38")
+        click("Bütün raflar")
+        shown("S38")
+        click("S38")
+        back()
+        shown("S38")
+    }
 }
