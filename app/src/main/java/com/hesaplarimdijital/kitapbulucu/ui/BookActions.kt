@@ -23,7 +23,7 @@ import com.hesaplarimdijital.kitapbulucu.ui.shelves.ShelfPickerDialog
 
 /**
  * Delete, move, edit and shelving for any screen (S-18, S-19, S-34, S-35): asks first, then
- * hands the changes to the store as one undoable step. Screens call [delete], [move], [edit],
+ * hands the changes to the store as one undoable step. Screens call [delete], [deleteMany], [move], [edit],
  * [placeOnShelf] or [putOnShelf]; [Dialogs] shows the question or shelf picker that is open.
  */
 class BookActions internal constructor(
@@ -53,6 +53,35 @@ class BookActions internal constructor(
             resources.getString(R.string.delete_title, book.title),
             resources.getString(R.string.delete_text, from(owner)) + otherWarning(owner),
             actions,
+        )
+    }
+
+    /**
+     * Deletes all of [books] of [owner]'s list after one question, as one undoable step. The question
+     * names the first few; rows with several copies go with all of them, and it says so.
+     */
+    fun deleteMany(owner: Owner, books: List<Book>) {
+        if (books.size < 2) {
+            books.singleOrNull()?.let { delete(owner, it) }
+            return
+        }
+        val titles = books.map { "“" + it.title + "”" }
+        val names = when {
+            books.size == 2 -> resources.getString(R.string.delete_many_two, titles[0], titles[1])
+            books.size == 3 -> resources.getString(R.string.delete_many_two, titles[0] + ", " + titles[1], titles[2])
+            else -> resources.getString(R.string.delete_many_more, titles.take(3).joinToString(", "), books.size - 3)
+        }
+        val copies = if (books.any { it.copies > 1 }) " " + resources.getString(R.string.delete_many_copies) else ""
+        question = Question(
+            resources.getString(R.string.delete_many_title, books.size),
+            resources.getString(R.string.delete_many_text, names, from(owner)) + copies + otherWarning(owner),
+            listOf(
+                DialogAction(resources.getString(R.string.delete_confirm), primary = true) {
+                    // last one first: undo takes the changes back from the end, so the books return in the order they had
+                    store.submitAll(books.asReversed().map { Change.Remove(owner, it) }, resources.getString(R.string.undo_deleted_many, books.size))
+                },
+                DialogAction(resources.getString(R.string.action_cancel)) {},
+            ),
         )
     }
 

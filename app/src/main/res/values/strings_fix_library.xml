@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Library table: deleting several selected books -->
+    <string name="action_delete_many">Delete %d books…</string>
+    <string name="delete_many_title">Delete %d books?</string>
+    <string name="delete_many_text">%1$s will be removed from %2$s. A backup is kept, and Undo brings them all back.</string>
+    <string name="delete_many_two">%1$s and %2$s</string>
+    <string name="delete_many_more">%1$s and %2$d more</string>
+    <string name="delete_many_copies">Books with several copies lose all of them.</string>
+    <string name="undo_deleted_many">%d books deleted</string>
+    <!-- The hint under the table (with a mouse) -->
+    <string name="library_table_hint">Double-click, Enter or F2 edits; Del deletes the selected books. Shift or Ctrl selects several; the rest is in the right-click menu.</string>
+</resources>
