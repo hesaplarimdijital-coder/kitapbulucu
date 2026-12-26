@@ -1,5 +1,6 @@
 package com.hesaplarimdijital.kitapbulucu.ui.shelves
 
+import android.content.res.Resources
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
@@ -96,6 +97,8 @@ import desktopkit.components.verticalScrollbar
 import androidx.compose.foundation.lazy.rememberLazyListState
 import desktopkit.components.DeskButton
 import desktopkit.components.DeskIcons
+import desktopkit.components.MenuEntry
+import desktopkit.input.ContextMenuArea
 import desktopkit.components.SegmentedChoice
 import desktopkit.components.collectState
 import desktopkit.components.deskClickable
@@ -266,7 +269,17 @@ fun ShelvesScreen(
                                     primary = !adding,
                                 )
                                 DeskButton(stringResource(R.string.shelves_rename), { renaming = group })
-                                if (group.canDelete) DeskButton(stringResource(R.string.shelves_delete), { deleting = group }, icon = DeskIcons.Delete)
+                                if (group.canDelete) {
+                                    DeskButton(stringResource(R.string.shelves_delete), { deleting = group }, icon = DeskIcons.Delete)
+                                } else if (group.books.isNotEmpty()) {
+                                    DeskButton(stringResource(R.string.shelves_delete), {}, icon = DeskIcons.Delete, enabled = false)
+                                    Text(
+                                        stringResource(R.string.shelves_delete_only_empty),
+                                        style = DeskTheme.type.label,
+                                        color = colors.textSecondary,
+                                        modifier = Modifier.align(Alignment.CenterVertically),
+                                    )
+                                }
                             }
                         }
                         val rows = remember(group.books, owner) { group.books.map { LibraryRow(owner, it.index, it.value) } }
@@ -317,9 +330,16 @@ fun ShelvesScreen(
                                 }
                             }
                             items(groups, key = { "shelf:" + it.shelf }) { group ->
-                                ShelfRow(group, Modifier.animateItem().padding(horizontal = dimens.pagePadding).widthIn(max = 760.dp).fillMaxWidth()) {
+                                val open = {
                                     openShelf = group.shelf
                                     adding = false
+                                }
+                                // a right click (or a long press) acts on a shelf without opening it
+                                ContextMenuArea(
+                                    entries = { shelfMenu(resources, group, open, { renaming = group }, { deleting = group }) },
+                                    modifier = Modifier.animateItem().padding(horizontal = dimens.pagePadding).widthIn(max = 760.dp).fillMaxWidth(),
+                                ) {
+                                    ShelfRow(group, Modifier.fillMaxWidth(), open)
                                 }
                             }
                             item { Spacer(Modifier.height(dimens.gapL)) }
@@ -444,7 +464,11 @@ private fun PhoneShelves(
             } else {
                 listOfNotNull(
                     TopBarAction(TouchIcons.Pencil, stringResource(R.string.shelves_rename), { onRename(group) }),
-                    if (group.canDelete) TopBarAction(DeskIcons.Delete, stringResource(R.string.shelves_delete), { onDelete(group) }) else null,
+                    when {
+                        group.canDelete -> TopBarAction(DeskIcons.Delete, stringResource(R.string.shelves_delete), { onDelete(group) })
+                        group.books.isNotEmpty() -> TopBarAction(DeskIcons.Delete, stringResource(R.string.shelves_delete_blocked), {}, enabled = false)
+                        else -> null
+                    },
                 )
             },
             title = if (group.isUnshelved) stringResource(R.string.shelves_unshelved) else group.shelf,
@@ -616,6 +640,9 @@ private fun PhoneShelfDetail(
                     ) {
                         if (group.note.isNotEmpty()) Text(group.note, style = DeskTheme.type.bodyStrong, color = colors.text)
                         Text(listLabel + " · " + shelfCount(group), style = DeskTheme.type.label, color = colors.textSecondary)
+                        if (!group.isUnshelved && group.books.isNotEmpty()) {
+                            Text(stringResource(R.string.shelves_delete_only_empty), style = DeskTheme.type.labelSmall, color = colors.textSecondary)
+                        }
                     }
                 }
                 if (rows.isEmpty() && !group.isUnshelved) {
@@ -648,6 +675,22 @@ private fun PhoneShelfDetail(
 }
 
 // ------------------------------------------------------------------------------------ DeX rows
+
+/** A shelf row's menu. The unshelved group is not a shelf: it can only be opened. */
+private fun shelfMenu(resources: Resources, group: ShelfGroup, onOpen: () -> Unit, onRename: () -> Unit, onDelete: () -> Unit): List<MenuEntry> {
+    val open = MenuEntry.Item(resources.getString(R.string.shelves_open), onOpen)
+    if (group.isUnshelved) return listOf(open)
+    return listOf(
+        open,
+        MenuEntry.Item(resources.getString(R.string.shelves_rename), onRename),
+        MenuEntry.Item(
+            resources.getString(if (group.canDelete) R.string.shelves_delete else R.string.shelves_delete_blocked),
+            onDelete,
+            enabled = group.canDelete,
+            destructive = true,
+        ),
+    )
+}
 
 @Composable
 private fun ShelfRow(group: ShelfGroup, modifier: Modifier, onClick: () -> Unit) {

@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- a shelf row's right-click menu -->
+    <string name="shelves_open">Aç</string>
+    <!-- a shelf with books on it: deleting is shown, off, with the reason -->
+    <string name="shelves_delete_blocked">Rafı sil (raf boş değil)</string>
+    <string name="shelves_delete_only_empty">Yalnızca boş raf silinir.</string>
+</resources>

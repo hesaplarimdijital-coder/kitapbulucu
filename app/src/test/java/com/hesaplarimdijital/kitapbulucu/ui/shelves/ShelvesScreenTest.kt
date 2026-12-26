@@ -319,4 +319,47 @@ class ShelvesScreenTest {
         shell(Routes.SHELVES, WidthClass.Compact)
         absent("rafı yazılmamış")
     }
+
+    // ---------------------------------------------------------------- the row menu and deleting
+
+    @Test @Config(qualifiers = DEX)
+    fun rightClickOnAShelfOpensItsMenu() {
+        shell(Routes.SHELVES, WidthClass.ExtraLarge)
+        rightClick("R5")
+        shown("Aç")
+        shown("Adını değiştir")
+        compose.onNodeWithText("Rafı sil (raf boş değil)").assertIsDisplayed().assertIsNotEnabled()
+        click("Aç")
+        onShelfR5()
+    }
+
+    @Test @Config(qualifiers = DEX)
+    fun rowMenuRenamesAndDeletes() {
+        shell(Routes.SHELVES, WidthClass.ExtraLarge)
+        rightClick("R6")
+        click("Adını değiştir")
+        shown("R6 rafının adını değiştir")
+        click("Vazgeç")
+        scrollTo("BOŞ")
+        rightClick("BOŞ")
+        compose.onNodeWithText("Rafı sil").assertIsEnabled().performClick()
+        compose.waitForIdle()
+        shown("BOŞ rafı silinsin mi?")
+        click("Sil")
+        assertTrue(store.shelfCatalog.entries.value[Owner.ME].orEmpty().none { it.code == "BOŞ" })
+    }
+
+    @Test @Config(qualifiers = DEX)
+    fun openShelfWithBooksSaysWhyItCannotBeDeleted() {
+        shell(Routes.SHELVES, WidthClass.ExtraLarge, shelf = ShelfTarget(Owner.ME, "R5"))
+        compose.onNodeWithText("Rafı sil").assertIsDisplayed().assertIsNotEnabled()
+        shown("Yalnızca boş raf silinir.")
+    }
+
+    @Test @Config(qualifiers = PHONE)
+    fun phoneOpenShelfWithBooksSaysWhyItCannotBeDeleted() {
+        shell(Routes.SHELVES, WidthClass.Compact, shelf = ShelfTarget(Owner.ME, "R5"))
+        compose.onNodeWithContentDescription("Rafı sil (raf boş değil)").assertIsDisplayed().assertIsNotEnabled()
+        shown("Yalnızca boş raf silinir.")
+    }
 }

@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- a shelf row's right-click menu -->
+    <string name="shelves_open">Open</string>
+    <!-- a shelf with books on it: deleting is shown, off, with the reason -->
+    <string name="shelves_delete_blocked">Delete shelf (not empty)</string>
+    <string name="shelves_delete_only_empty">Only an empty shelf can be deleted.</string>
+</resources>
