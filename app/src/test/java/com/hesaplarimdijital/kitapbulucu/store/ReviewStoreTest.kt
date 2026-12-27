@@ -310,7 +310,6 @@ class ReviewStoreTest {
     }
 
     /** No sheet was ever chosen (there was one). In Excel a sheet of lent books is put before it; then a book is edited in the app. */
-    @Ignore("R-9")
     @Test
     fun aSheetPutFirstInExcelIsNotTakenForTheList() {
         val list = BookTable(listOf(alfa, beta)).toSheetSpec("Babam")
@@ -318,6 +317,25 @@ class ReviewStoreTest {
         docs.bytes[dadUri] = XlsxWriter.write(listOf(BookTable(listOf(Book("Ödünç verilen"))).toSheetSpec("Ödünç"), list))
         store.refresh()
         assertEquals(listOf(alfa, beta), store.state(Owner.DAD).table?.books)
+
+        // the same after a restart with the sheet renamed meanwhile, and for what is written
+        docs.bytes[dadUri] = XlsxWriter.write(listOf(BookTable(listOf(Book("Ödünç verilen"))).toSheetSpec("Ödünç"), BookTable(listOf(alfa, beta)).toSheetSpec("Evdekiler")))
+        val restarted = store()
+        restarted.start()
+        assertEquals(listOf(alfa, beta), restarted.state(Owner.DAD).table?.books)
+        restarted.submit(Change.Add(Owner.DAD, gama))
+        val sheets = XlsxReader.read(docs.bytes.getValue(dadUri).inputStream()).sheets
+        assertEquals(listOf("Ödünç", "Evdekiler"), sheets.map { it.name })
+        assertEquals(listOf(alfa, beta, gama), BookTable.parse(sheets[1])!!.table.books)
+    }
+
+    /** The first sheet of the file was empty when it was linked; the list comes later, on another sheet. */
+    @Test
+    fun anEmptySheetIsNotSettledOn() {
+        val store = started(XlsxWriter.write(listOf(plain("Sayfa1"))))
+        docs.bytes[dadUri] = XlsxWriter.write(listOf(plain("Sayfa1"), BookTable(listOf(alfa)).toSheetSpec("Kitaplar")))
+        store.refresh()
+        assertEquals(listOf(alfa), store.state(Owner.DAD).table!!.books)
     }
 
     /** Columns mapped by hand on a file that has the app's own headings (title and author typed the wrong way round); then somebody saves it. */

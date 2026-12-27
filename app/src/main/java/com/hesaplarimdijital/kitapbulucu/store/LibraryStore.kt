@@ -679,7 +679,7 @@ class LibraryStore(
                 }
                 is Parsed.Ok -> {
                     setPreview(owner, parsed.preview)
-                    followSheet(owner, parsed.sheetName)
+                    followSheet(owner, parsed)
                     val current = state(owner)
                     val changedAt = if (knownHash != null) now else null // the first read is not a change
                     val updatedAt = latest(latest(current.updatedAt, outcome.info?.lastModified), changedAt)
@@ -704,9 +704,17 @@ class LibraryStore(
         }
     }
 
-    /** The user's choice of a sheet goes with the sheet when it is renamed in Excel. */
+    /**
+     * The sheet the list was read from stays its sheet, chosen by the user or not: one put in front of it in
+     * Excel is not taken for the list, and a renamed one is followed. An empty sheet is not settled on yet.
+     */
+    private fun followSheet(owner: Owner, parsed: Parsed.Ok) {
+        val isText = parsed.wishes.blocked == WishesBlocked.NOT_XLSX // named after its file
+        if (!isText && parsed.workbook.sheets.any { it.name == parsed.sheetName && !it.isEmpty }) followSheet(owner, parsed.sheetName)
+    }
+
     private fun followSheet(owner: Owner, sheetName: String) {
-        if (links.sheetName(owner).let { it != null && it != sheetName }) links.setSheetName(owner, sheetName)
+        if (links.sheetName(owner) != sheetName) links.setSheetName(owner, sheetName)
     }
 
     /** The sheets to choose from after a failed read; when the chosen one is gone even a single other one has to be offered. */
@@ -781,10 +789,10 @@ class LibraryStore(
         val candidates = if (isText) workbook.sheets else workbook.sheets.filterNot { Wishes.isSheetName(it.name) }
         val filled = candidates.filter { !it.isEmpty }
         val wanted = links.sheetName(owner)?.takeIf { isText || !Wishes.isSheetName(it) } // chosen before the to-buy list existed
-        val sheet = if (wanted != null && !isText) {
+        val sheet = if (wanted != null && !isText && candidates.isNotEmpty()) {
             // a chosen sheet stays the list even when it was emptied; renamed, it is the one sheet not seen before
             val known = _previews.value[owner]?.sheets?.mapTo(HashSet()) { it.name }
-            candidates.firstOrNull { it.name == wanted } ?: filled.singleOrNull { known != null && it.name !in known }
+            candidates.firstOrNull { it.name == wanted } ?: filled.singleOrNull { known == null || it.name !in known }
                 ?: return Parsed.Failed(LoadFailure.SHEET_GONE, filled.takeIf { it.isNotEmpty() }?.let { WorkbookPreview(it.map(::firstRows), wanted) })
         } else {
             filled.firstOrNull { it.name == wanted } ?: filled.firstOrNull() ?: candidates.firstOrNull()
