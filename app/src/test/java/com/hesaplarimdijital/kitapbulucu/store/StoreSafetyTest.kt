@@ -242,7 +242,6 @@ class StoreSafetyTest {
 
     // ------------------------------------------------------------------ writes that keep failing
 
-    @Ignore("fix-store stage B: S-13")
     @Test
     fun aListThatCannotBeWrittenIsStillRead() {
         val store = started(workbook(alfa))
@@ -257,7 +256,6 @@ class StoreSafetyTest {
         assertEquals(LoadStatus.READY, state.status)
     }
 
-    @Ignore("fix-store stage B: S-13")
     @Test
     fun aCsvChosenWhileChangesWaitIsShown() {
         val store = started(workbook(alfa))

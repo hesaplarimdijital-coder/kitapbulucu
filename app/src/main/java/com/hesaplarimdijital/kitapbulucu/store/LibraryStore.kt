@@ -530,7 +530,8 @@ class LibraryStore(
                 val pendingBefore = pending.all().size
                 for (owner in Owner.entries) {
                     if (readyChanges(owner).isNotEmpty() && links.link(owner) != null) {
-                        write(owner)
+                        // a file that cannot be written now is still read: what others change in it must show
+                        if (!write(owner)) read(owner)
                     } else {
                         read(owner)
                         // wishes held back by an unreadable sheet go as soon as a read finds it readable again
@@ -740,12 +741,17 @@ class LibraryStore(
             .filterNot(::isRefused) // wishes wait for a readable sheet without holding the library back
     }
 
-    private suspend fun write(owner: Owner) {
-        val link = links.link(owner) ?: return
+    /**
+     * Writes [owner]'s ready changes. False when they could not be written and the document was not
+     * touched, so that a read shows it as it is. After a write that may have arrived in part the document
+     * is left to the next attempt: read now, a change could show twice, in the file and still waiting.
+     */
+    private suspend fun write(owner: Owner): Boolean {
+        val link = links.link(owner) ?: return true
         val changes = readyChanges(owner)
-        if (changes.isEmpty()) return
+        if (changes.isEmpty()) return true
         val before = state(owner)
-        update(before.copy(status = LoadStatus.LOADING, displayName = before.displayName ?: link.displayName, pendingChanges = changes.size))
+        update(before.copy(status = LoadStatus.LOADING, displayName = before.displayName ?: link.displayName, pendingChanges = pending.forOwner(owner).size))
         val now = clock()
         val hadRows = hadRows(owner)
         val outcome = withContext(io) {
@@ -765,10 +771,11 @@ class LibraryStore(
                         status = if (failure != null) LoadStatus.FAILED else if (current.table != null) LoadStatus.READY else LoadStatus.FAILED,
                         failure = failure ?: current.failure,
                         writeFailure = outcome.failure,
-                        pendingChanges = changes.size,
+                        pendingChanges = pending.forOwner(owner).size,
                         wishesBlocked = if (outcome.failure == WriteFailure.NOT_XLSX) WishesBlocked.NOT_XLSX else current.wishesBlocked,
                     ),
                 )
+                return outcome.failure !in UNTOUCHED
             }
             is Written.WishesHeld -> {
                 update(state(owner).copy(wishesBlocked = outcome.blocked, writeFailure = null, pendingChanges = pending.forOwner(owner).size))
@@ -794,6 +801,7 @@ class LibraryStore(
                 if (outcome.otherSheets.isNotEmpty() && otherSheetsWarned.add(owner)) notice(StoreNotice.OtherSheetsKept(owner, outcome.otherSheets))
             }
         }
+        return true
     }
 
     /** On the IO thread. */
@@ -952,6 +960,9 @@ class LibraryStore(
 
     companion object {
         const val UNDO_LIMIT = 50
+
+        /** The failures after which the document is as it was (one that cannot even be read needs no second try). */
+        private val UNTOUCHED = setOf(WriteFailure.NOT_XLSX, WriteFailure.VERIFY, WriteFailure.BACKUP, WriteFailure.NO_PERMISSION)
 
         /** Excel's lock file, Drive's and Dropbox's conflicted copies. */
         fun isStrayFile(name: String): Boolean {
