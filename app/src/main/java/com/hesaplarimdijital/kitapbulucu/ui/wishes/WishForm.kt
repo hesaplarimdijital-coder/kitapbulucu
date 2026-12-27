@@ -1,5 +1,10 @@
 package com.hesaplarimdijital.kitapbulucu.ui.wishes
 
+import androidx.compose.runtime.Stable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import com.hesaplarimdijital.kitapbulucu.model.Book
 import com.hesaplarimdijital.kitapbulucu.model.BookList
 import com.hesaplarimdijital.kitapbulucu.model.BookTable
@@ -7,6 +12,7 @@ import com.hesaplarimdijital.kitapbulucu.model.Owner
 import com.hesaplarimdijital.kitapbulucu.model.Wishes
 import com.hesaplarimdijital.kitapbulucu.store.Change
 import com.hesaplarimdijital.kitapbulucu.store.LibraryStore
+import com.hesaplarimdijital.kitapbulucu.ui.FormState
 import com.hesaplarimdijital.kitapbulucu.ui.add.EditTarget
 
 /** What the wish form holds, as typed. */
@@ -19,6 +25,38 @@ data class WishFields(
 ) {
     companion object {
         fun of(target: EditTarget) = WishFields(target.book.title, target.book.author, target.book.publisher, target.book.note, target.owner)
+    }
+}
+
+/** The wish form while it is open, held by the shell as [com.hesaplarimdijital.kitapbulucu.ui.add.AddFormState] is; [editing] an old wish or adding one. */
+@Stable
+class WishFormState private constructor(private val start: WishFields, val editing: EditTarget?) : FormState {
+    private var typed by mutableStateOf(start)
+
+    var fields: WishFields
+        get() = typed
+        set(value) {
+            typed = value
+            // an answer to the old values says nothing about the new ones
+            check = null
+            refused = false
+        }
+    var check by mutableStateOf<WishForm.Check?>(null)
+    var refused by mutableStateOf(false)
+
+    /** Goes up on every "Kaydet", so that the same message is brought into view again. */
+    var attempts by mutableIntStateOf(0)
+    override var resumed by mutableStateOf(false)
+
+    /** Saved and on its way out: a second Enter must not save again. */
+    var finished by mutableStateOf(false)
+
+    // whose list is a choice, not something typed; for an edit it is a move
+    override val changed: Boolean get() = !finished && fields != if (editing == null) start.copy(owner = fields.owner) else start
+
+    companion object {
+        fun adding(owner: Owner, title: String = "") = WishFormState(WishFields(title = title, owner = owner), null)
+        fun editing(target: EditTarget) = WishFormState(WishFields.of(target), target)
     }
 }
 

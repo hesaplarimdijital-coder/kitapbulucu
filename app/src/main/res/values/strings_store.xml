@@ -4,5 +4,5 @@
     <string name="landed_removed_some">Copies of “%1$s” had been added meanwhile; only yours was taken out.</string>
     <string name="notice_pending_unreadable_title">Some waiting changes could not be read</string>
     <string name="notice_pending_unreadable_text">Changes made shortly before the app closed may not have reached the lists. Please check your last changes and make the missing ones again.</string>
-    <string name="failure_sheet_gone">The sheet you chose is not in the file any more; it may have been renamed or deleted. Choose the right sheet in Settings.</string>
+    <string name="failure_sheet_gone">The sheet you chose is not in the file any more; it may have been renamed or deleted. Choose which sheet the list is on.</string>
 </resources>

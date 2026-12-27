@@ -167,8 +167,11 @@ fun LibraryScreen(
     settings: AppSettings?,
     actions: BookActions,
     title: String,
-    onAdd: () -> Unit,
+    /** "Kitap ekle" for the list on screen. */
+    onAdd: (Owner) -> Unit,
     onShelf: (Owner, String) -> Unit,
+    /** Tells whose list is on screen, for Ctrl+N. */
+    onOwner: (Owner) -> Unit = {},
     /** For screenshots (phone): the rows, by position in the list, that start ticked. */
     previewSelected: List<Int> = emptyList(),
     /** For screenshots (phone): the row, by position in the list, whose action sheet starts open. */
@@ -181,10 +184,11 @@ fun LibraryScreen(
     var owner by rememberSaveable { mutableStateOf(settings?.me ?: Owner.DAD) }
     val state = states.getValue(owner)
     val now = System.currentTimeMillis()
+    LaunchedEffect(owner) { onOwner(owner) }
 
     if (currentWidthClass() == WidthClass.Compact) {
         val refreshing by store.userRefreshing.collectAsState()
-        PhoneLibrary(state, owner, { owner = it }, actions, title, onAdd, onShelf, previewSelected, previewSheet, refreshing, store::refresh)
+        PhoneLibrary(state, owner, { owner = it }, actions, title, { onAdd(owner) }, onShelf, previewSelected, previewSheet, refreshing, store::refresh)
         return
     }
 
@@ -197,7 +201,7 @@ fun LibraryScreen(
                 onSelect = { owner = it },
             )
             Spacer(Modifier.weight(1f))
-            DeskButton(stringResource(R.string.library_add), onAdd, icon = DeskIcons.Plus, primary = true)
+            DeskButton(stringResource(R.string.library_add), { onAdd(owner) }, icon = DeskIcons.Plus, primary = true)
         }
         val books = state.table?.books
         when {

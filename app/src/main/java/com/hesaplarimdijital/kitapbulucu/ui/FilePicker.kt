@@ -8,6 +8,9 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
+import com.hesaplarimdijital.kitapbulucu.R
 import com.hesaplarimdijital.kitapbulucu.model.Owner
 import com.hesaplarimdijital.kitapbulucu.store.LibraryStore
 
@@ -35,9 +38,11 @@ class FilePicker internal constructor(
 fun rememberFilePicker(store: LibraryStore): FilePicker {
     var pending by rememberSaveable { mutableStateOf<Owner?>(null) }
     var failed by remember { mutableStateOf<Owner?>(null) }
+    // the list whose new file turned out to be the other list's
+    var taken by remember { mutableStateOf<Owner?>(null) }
     val open = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         val owner = pending
-        if (uri != null && owner != null) store.relink(owner, uri, null)
+        if (uri != null && owner != null && !store.relink(owner, uri, null)) taken = owner
         pending = null
     }
     val create = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument(FilePicker.MIME_XLSX)) { uri ->
@@ -47,6 +52,16 @@ fun rememberFilePicker(store: LibraryStore): FilePicker {
     }
     val folder = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
         if (uri != null) store.setTree(uri)
+    }
+    // a dialog here, not a line on a screen: files are picked in setup, in Settings, from the notices and with Ctrl+O
+    taken?.let { owner ->
+        val other = if (owner == Owner.DAD) Owner.ME else Owner.DAD
+        ConfirmDialog(
+            title = stringResource(R.string.same_file_title, LibraryTexts.listName(LocalContext.current.resources, other)),
+            text = stringResource(R.string.same_file_text),
+            actions = listOf(DialogAction(stringResource(R.string.not_linked_ok), primary = true) {}),
+            onDismiss = { taken = null },
+        )
     }
     return FilePicker(
         onPick = { owner ->

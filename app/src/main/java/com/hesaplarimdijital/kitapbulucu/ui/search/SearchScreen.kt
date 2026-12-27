@@ -519,6 +519,7 @@ private fun SearchField(query: String, focus: FocusRequester, focusKey: Int, onQ
             BasicTextField(
                 value = shown,
                 onValueChange = {
+                    if (it.text != query) com.hesaplarimdijital.kitapbulucu.ui.TextEdits.noted()
                     field = it
                     onQueryChange(it.text)
                 },
