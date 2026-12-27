@@ -91,5 +91,36 @@ class SearchResultsTest {
         assertEquals("the shelf wraps", 2, app.drawn("Raf " + SearchFixture.LONG_SHELF).size)
     }
 
+    // ---- D-7: leaving and coming back
+
+    /** By the book, not by its place: the rows above it can change while the form is open. */
+    @Test
+    fun theOpenedResultIsFoundAgainAtItsNewPlace() {
+        app.open("defter", InputMode.Pointer)
+        mouse("Defter 05")
+        app.onScreen = false
+        app.settle()
+        val first = app.store.state(Owner.ME).table!!.books.single { it.title == "Defter 01" }
+        app.store.submit(Change.Remove(Owner.ME, first), "x")
+        app.onScreen = true
+        app.settle()
+        assertTrue(app.isOpen())
+        assertTrue("the same book", app.says("2015"))
+    }
+
+    @Test
+    @Config(qualifiers = "tr-w411dp-h891dp-mdpi")
+    fun onReturnThePhoneShowsTheOpenedResultWithoutTheKeyboard() {
+        app.open("defter", InputMode.Touch)
+        assertEquals("field", app.focus())
+        compose.onNode(hasScrollToIndexAction()).performScrollToIndex(12)
+        app.row("Defter 15").performClick()
+        app.settle()
+        app.leaveAndReturn()
+        assertTrue(app.isOpen())
+        app.row("Defter 15").assertIsDisplayed()
+        assertEquals(null, app.focus())
+    }
+
     private fun highlighted(title: String): Boolean = app.row(title).fetchSemanticsNode().config[SemanticsProperties.Selected]
 }

@@ -56,12 +56,14 @@ import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
@@ -159,6 +161,9 @@ internal suspend fun LazyListState.reveal(index: Int) {
     }
 }
 
+/** What a result is known by while the list around it changes: its title and author, folded. */
+private val BookGroup.key: String get() = holdings.first().groupKey
+
 /**
  * Type, see whose shelf the book is on: a search field, the All / MKE / Barış filter and one
  * row per book, with the library above the shelf on the right. A row opens in place to show the
@@ -201,8 +206,44 @@ fun SearchScreen(
     val shown = if (groups.isNotEmpty()) groups else suggestions
     // for screenshots a row can start opened (and highlighted)
     val startOpen = if (openAt >= 0) openAt else if (openFirst) 0 else -1
-    var selected by remember(shown) { mutableIntStateOf(if (startOpen in shown.indices) startOpen else if (pointer && shown.isNotEmpty()) 0 else -1) }
-    var opened by remember(shown) { mutableIntStateOf(if (startOpen in shown.indices) startOpen else -1) }
+    var preview by rememberSaveable { mutableStateOf(startOpen >= 0) }
+    // The highlighted and the opened result, by book and not by place: they survive a form over the
+    // screen and a list that changed meanwhile. A highlighted book that is gone (deleted, renamed)
+    // leaves the highlight to the row now in its place.
+    var selectedKey by rememberSaveable { mutableStateOf<String?>(null) }
+    var selectedAt by rememberSaveable { mutableIntStateOf(0) }
+    var openedKey by rememberSaveable { mutableStateOf<String?>(null) }
+    fun placeOf(key: String?) = if (key == null) -1 else shown.indexOfFirst { it.key == key }
+    fun highlighted(): Int = placeOf(selectedKey).let { if (it < 0 && pointer && shown.isNotEmpty()) selectedAt.coerceIn(0, shown.lastIndex) else it }
+    fun highlight(position: Int) {
+        selectedKey = shown[position].key
+        selectedAt = position
+    }
+    // another search starts at its first result, with nothing opened
+    fun startOver() {
+        selectedKey = null
+        selectedAt = 0
+        openedKey = null
+    }
+    fun search(text: String) {
+        if (text == query) return
+        query = text
+        startOver()
+    }
+    fun filterBy(owner: Owner?) {
+        if (owner == filter) return
+        filter = owner
+        startOver()
+    }
+    LaunchedEffect(shown) {
+        if (preview && startOpen in shown.indices) {
+            highlight(startOpen)
+            openedKey = shown[startOpen].key
+            preview = false
+        }
+    }
+    val selected = remember(shown, selectedKey, selectedAt, pointer) { highlighted() }
+    val opened = remember(shown, openedKey) { placeOf(openedKey) }
     val list = rememberLazyListState()
     // the header items before the first result row
     val firstRowItem = if (groups.isEmpty() && suggestions.isNotEmpty()) 1 else 0
@@ -227,16 +268,16 @@ fun SearchScreen(
                 SearchField(
                     query = query,
                     focusKey = focusKey,
-                    onQueryChange = { query = it },
+                    onQueryChange = ::search,
                     onSearchAction = { if (phone) keyboard?.hide() },
                     onKey = { key ->
                         when (key) {
-                            Key.DirectionDown -> if (shown.isNotEmpty()) { selected = (selected + 1).coerceIn(0, shown.lastIndex); true } else false
-                            Key.DirectionUp -> if (shown.isNotEmpty()) { selected = (selected - 1).coerceIn(0, shown.lastIndex); true } else false
-                            Key.Enter, Key.NumPadEnter -> if (selected in shown.indices) { opened = if (opened == selected) -1 else selected; true } else false
+                            Key.DirectionDown -> if (shown.isNotEmpty()) { highlight((highlighted() + 1).coerceIn(0, shown.lastIndex)); true } else false
+                            Key.DirectionUp -> if (shown.isNotEmpty()) { highlight((highlighted() - 1).coerceIn(0, shown.lastIndex)); true } else false
+                            Key.Enter, Key.NumPadEnter -> shown.getOrNull(highlighted())?.let { openedKey = if (openedKey == it.key) null else it.key; true } ?: false
                             Key.Escape -> when {
-                                opened >= 0 -> { opened = -1; true }
-                                query.isNotEmpty() -> { query = ""; true }
+                                placeOf(openedKey) >= 0 -> { openedKey = null; true }
+                                query.isNotEmpty() -> { search(""); true }
                                 else -> false
                             }
                             else -> false
@@ -256,7 +297,7 @@ fun SearchScreen(
                                 DeskChip(
                                     text = label,
                                     selected = filter == value,
-                                    onClick = { filter = value },
+                                    onClick = { filterBy(value) },
                                     // the filter never takes the cursor away from the search field, nor the keyboard
                                     modifier = Modifier.focusProperties { canFocus = false }.keepsKeyboardOpen(),
                                 )
@@ -266,7 +307,7 @@ fun SearchScreen(
                         SegmentedChoice(
                             options = filters,
                             selected = filter,
-                            onSelect = { filter = it },
+                            onSelect = ::filterBy,
                             // the filter never takes the cursor away from the search field
                             modifier = Modifier.focusProperties { canFocus = false },
                         )
@@ -361,7 +402,7 @@ fun SearchScreen(
                                 }
                             }
                         }
-                        itemsIndexed(shown, key = { position, group -> "$position:" + BookGroups.key(group.title, group.author) }) { position, group ->
+                        itemsIndexed(shown, key = { position, group -> "$position:" + group.key }) { position, group ->
                             ResultRow(
                                 actions = actions,
                                 group = group,
@@ -369,8 +410,8 @@ fun SearchScreen(
                                 opened = position == opened,
                                 modifier = rowModifier,
                                 onClick = {
-                                    selected = position
-                                    opened = if (opened == position) -1 else position
+                                    highlight(position)
+                                    openedKey = if (openedKey == group.key) null else group.key
                                 },
                             )
                         }
@@ -391,7 +432,18 @@ private fun SearchField(query: String, focusKey: Int, onQueryChange: (String) ->
     val shape = RoundedCornerShape(dimens.radiusCard)
     val focus = remember { FocusRequester() }
     var focused by remember { mutableStateOf(false) }
-    LaunchedEffect(focusKey) { runCatching { focus.requestFocus() } }
+    // The field keeps its own cursor (as FormField does): a text from outside, such as the search
+    // that is still there on return, has it at the end.
+    var field by remember { mutableStateOf(TextFieldValue(query, TextRange(query.length))) }
+    val shown = if (field.text == query) field else TextFieldValue(query, TextRange(query.length))
+    // Back on the screen with a search in it: the results are what the user came back for, and on
+    // the phone the cursor would bring the keyboard over them.
+    val phone = currentWidthClass() == WidthClass.Compact
+    var focusedFor by rememberSaveable { mutableStateOf<Int?>(null) }
+    LaunchedEffect(focusKey) {
+        if (!(phone && focusedFor == focusKey && query.isNotEmpty())) runCatching { focus.requestFocus() }
+        focusedFor = focusKey
+    }
     Row(
         Modifier
             .fillMaxWidth()
@@ -408,8 +460,11 @@ private fun SearchField(query: String, focusKey: Int, onQueryChange: (String) ->
                 Text(stringResource(R.string.search_hint), style = fieldStyle(touch), color = colors.textTertiary, maxLines = 1)
             }
             BasicTextField(
-                value = query,
-                onValueChange = onQueryChange,
+                value = shown,
+                onValueChange = {
+                    field = it
+                    onQueryChange(it.text)
+                },
                 singleLine = true,
                 textStyle = fieldStyle(touch).copy(color = colors.text),
                 cursorBrush = SolidColor(colors.accent),
