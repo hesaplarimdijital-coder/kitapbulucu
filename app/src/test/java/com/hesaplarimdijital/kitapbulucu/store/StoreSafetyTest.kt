@@ -313,7 +313,6 @@ class StoreSafetyTest {
 
     // ------------------------------------------------------------------ backups and undo
 
-    @Ignore("fix-store stage B: S-16")
     @Test
     fun aRestoredBackupEndsTheUndoHistory() {
         val store = started(workbook(alfa, beta))
@@ -325,7 +324,6 @@ class StoreSafetyTest {
         assertEquals(listOf(alfa, beta), fileBooks())
     }
 
-    @Ignore("fix-store stage B: S-16")
     @Test
     fun anotherFileEndsTheUndoHistory() {
         val store = started(workbook(alfa, beta))
@@ -336,6 +334,22 @@ class StoreSafetyTest {
         assertNull(store.lastStep.value)
         assertFalse(store.undo())
         assertEquals(listOf(alfa), fileBooks(other))
+    }
+
+    @Test
+    fun stepsOfTheOtherListAloneStayInTheHistory() {
+        val store = started(workbook(alfa, beta), workbook(beta, sheet = "Benim"))
+        assertNull(store.undoLabel.value)
+        store.submit(Change.Add(Owner.ME, gama), "ekle")
+        store.submit(Change.Remove(Owner.DAD, alfa), "sil")
+        assertEquals("sil", store.undoLabel.value)
+        store.dismissLastStep()
+        assertEquals("sil", store.undoLabel.value) // the bar goes, the step stays
+        store.restore(Owner.DAD, store.backups(Owner.DAD).first().file)
+        assertEquals("ekle", store.undoLabel.value)
+        assertTrue(store.undo())
+        assertEquals(listOf(beta), fileBooks(meUri))
+        assertNull(store.undoLabel.value)
     }
 
     @Ignore("fix-store stage B: S-15")

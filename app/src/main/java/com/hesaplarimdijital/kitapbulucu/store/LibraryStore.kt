@@ -75,7 +75,8 @@ class LibraryStore(
     private val baseWishes = HashMap<Owner, BookTable?>()
     private val indexed = HashMap<Owner, BookTable?>()
     private val otherSheetsWarned = HashSet<Owner>()
-    private val undoStack = ArrayDeque<UndoStep>()
+    /** Changed only through [setUndoSteps], which keeps [undoLabel] in step. */
+    private var undoStack: List<UndoStep> = emptyList()
 
     private class UndoStep(val label: String, val inverses: List<Change>, val onUndo: (() -> Unit)?)
 
@@ -184,8 +185,7 @@ class LibraryStore(
         }
         if (label != null) {
             val inverses = inverses(tidy)
-            undoStack.addLast(UndoStep(label, inverses, onUndo))
-            while (undoStack.size > UNDO_LIMIT) undoStack.removeFirst()
+            setUndoSteps((undoStack + UndoStep(label, inverses, onUndo)).takeLast(UNDO_LIMIT))
             _lastStep.value = LastStep(label, now)
         }
         pending.addAll(tidy)
@@ -216,7 +216,7 @@ class LibraryStore(
     fun undo(): Boolean {
         val step = undoStack.lastOrNull() ?: return false
         if (step.inverses.any(::isRefused)) return false // the step stays, for when the to-buy sheet is readable again
-        undoStack.removeLast()
+        setUndoSteps(undoStack.dropLast(1))
         _lastStep.value = null
         step.onUndo?.invoke()
         submitAll(step.inverses, label = null)
@@ -263,6 +263,25 @@ class LibraryStore(
     }
 
     val canUndo: Boolean get() = undoStack.isNotEmpty()
+
+    private val _undoLabel = MutableStateFlow<String?>(null)
+    /** What the step [undo] would take back says ("Sefiller eklendi"); null when there is none. Outlives the "Geri al" bar. */
+    val undoLabel: StateFlow<String?> = _undoLabel.asStateFlow()
+
+    private fun setUndoSteps(steps: List<UndoStep>) {
+        undoStack = steps
+        _undoLabel.value = steps.lastOrNull()?.label
+    }
+
+    /**
+     * Forgets the steps that changed [owner]'s list: it is another list now (a backup, another file or
+     * sheet), and what undid them would change that one instead. Steps of the other list alone stay.
+     */
+    private fun forgetSteps(owner: Owner) {
+        val kept = undoStack.filter { step -> step.inverses.none { it.owner == owner } }
+        if (kept.lastOrNull() !== undoStack.lastOrNull()) _lastStep.value = null
+        setUndoSteps(kept)
+    }
 
     /** Forgets the "Geri al" bar (the step can still be undone with Ctrl+Z). */
     fun dismissLastStep() {
@@ -337,6 +356,7 @@ class LibraryStore(
         links.set(owner, uri, displayName)
         links.setSheetName(owner, null)
         links.setMapping(owner, null)
+        forgetSteps(owner)
         _previews.value = _previews.value - owner
         cache.clear(owner)
         hashes.remove(owner)
@@ -351,6 +371,7 @@ class LibraryStore(
 
     fun unlink(owner: Owner) {
         links.clear(owner)
+        forgetSteps(owner)
         _previews.value = _previews.value - owner
         cache.clear(owner)
         hashes.remove(owner)
@@ -361,6 +382,7 @@ class LibraryStore(
     }
 
     fun chooseSheet(owner: Owner, sheetName: String?) {
+        if (sheetName != links.sheetName(owner)) forgetSteps(owner)
         links.setSheetName(owner, sheetName)
         hashes.remove(owner) // forces a parse of the chosen sheet
         refresh()
@@ -427,6 +449,7 @@ class LibraryStore(
             }
             if (ok) {
                 pending.clear(owner)
+                forgetSteps(owner)
                 // a move's other half, waiting for one of these, went with them: its list shows the book again
                 Owner.entries.filter { it != owner }.forEach(::refreshShown)
                 hashes.remove(owner)
