@@ -301,7 +301,6 @@ class StoreSafetyTest {
         assertEquals(WriteFailure.NOT_XLSX, store.state(Owner.DAD).writeFailure)
     }
 
-    @Ignore("fix-store stage B: S-12")
     @Test
     fun theOtherListsTroubleDoesNotHoldUpMine() {
         val store = started(workbook(alfa), workbook(beta, sheet = "Benim"))
@@ -310,11 +309,13 @@ class StoreSafetyTest {
         store.submit(Change.Add(Owner.ME, gama))
         assertEquals(listOf(beta, gama), fileBooks(meUri)) // the moved book stays until the father's file has it
         assertEquals(1, store.pendingChanges(Owner.ME).size)
-        store.submit(Change.Edit(Owner.ME, beta, beta.copy(note = "geri geldi"))) // the same book waits its turn
+        val again = beta.copy(shelf = "", note = "yenisi")
+        store.submit(Change.Add(Owner.ME, again)) // the same book waits its turn
         assertEquals(listOf(beta, gama), fileBooks(meUri))
         docs.readOnly.clear()
         store.refresh()
         assertEquals(listOf(alfa, beta), fileBooks())
+        assertEquals(listOf(gama, again), fileBooks(meUri))
         assertEquals(0, store.pendingChanges(Owner.ME).size)
     }
 

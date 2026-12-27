@@ -95,11 +95,11 @@ class PartialMoveTest {
         val store = store()
         documents.failures[meUri] = DocumentFailure.IO
         store.moveOne()
-        store.submit(Change.Edit(Owner.DAD, rasathane, rasathane.copy(shelf = "D1"))) // behind the held change, so it waits as well
+        store.submit(Change.Edit(Owner.DAD, rest, rest.copy(shelf = "D1"))) // the held book again, so it waits as well
         store.refresh()
         assertEquals(emptyList<Uri>(), writes)
         assertEquals(listOf(sefil, rasathane), fileBooks(dadUri))
-        assertEquals(listOf(rest, rasathane.copy(shelf = "D1")), store.shown(Owner.DAD)) // shown as moved
+        assertEquals(listOf(rest.copy(shelf = "D1"), rasathane), store.shown(Owner.DAD)) // shown as moved
         assertEquals(1, store.pendingChanges(Owner.ME).size)
         assertEquals(2, store.pendingChanges(Owner.DAD).size)
 
@@ -107,7 +107,7 @@ class PartialMoveTest {
         open() // the app was closed meanwhile
         assertEquals(listOf(meUri, dadUri), writes)
         assertEquals(listOf(arrived), fileBooks(meUri))
-        assertEquals(listOf(rest, rasathane.copy(shelf = "D1")), fileBooks(dadUri))
+        assertEquals(listOf(rest.copy(shelf = "D1"), rasathane), fileBooks(dadUri))
         assertEquals(3, fewest)
     }
 

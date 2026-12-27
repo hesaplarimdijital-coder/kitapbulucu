@@ -808,12 +808,33 @@ class LibraryStore(
      * the new workbook and check it reads back as intended, keep a backup of the old bytes,
      * write, read the document back and compare. Only then are the changes dropped.
      */
-    /** [owner]'s pending changes up to the first one still waiting for another file. */
+    /**
+     * [owner]'s pending changes that can be written now: all but those waiting for another file, and
+     * what was done later to the same books. A move stuck on the other person's file holds back that book only.
+     */
     private fun readyChanges(owner: Owner): List<Change> {
         val all = pending.all()
         val ids = all.mapTo(HashSet()) { it.id }
-        return all.filter { it.owner == owner }.takeWhile { it.waitFor == null || it.waitFor !in ids }
-            .filterNot(::isRefused) // wishes wait for a readable sheet without holding the library back
+        val mine = all.filter { it.owner == owner }
+        fun waits(change: Change) = change.waitFor.let { it != null && it in ids }
+        val held = HashSet<String>()
+        val ready = if (mine.none(::waits)) mine else mine.filter { change ->
+            val books = booksOf(change)
+            val holds = waits(change) || books.any { it in held }
+            if (holds) held.addAll(books)
+            !holds
+        }
+        return ready.filterNot(::isRefused) // wishes wait for a readable sheet without holding the library back
+    }
+
+    /** The books [change] is about, by what tells the rows of its list apart. */
+    private fun booksOf(change: Change): List<String> {
+        val books = when (change) {
+            is Change.Add -> listOf(change.book)
+            is Change.Edit -> listOf(change.before, change.after)
+            is Change.Remove -> listOf(change.before)
+        }
+        return books.map { change.list.name + (if (change.list == BookList.WISHES) Wishes.key(it) else ChangeApplier.identity(it)) }
     }
 
     /**
