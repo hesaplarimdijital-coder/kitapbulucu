@@ -117,8 +117,11 @@ object AddBookForm {
         object BadCopies : Check()
         /** That list has no file yet: the book would be kept nowhere the user can see. */
         data class NotLinked(val owner: Owner) : Check()
-        /** The same title, author and signed mark is already in that library. */
-        data class Exists(val book: Book, val existing: Book) : Check()
+        /**
+         * The same title, author and signed mark is already in that library. [joins]: the count of
+         * [existing] goes up; else the two cannot be one row (another shelf or edition) and the book gets its own.
+         */
+        data class Exists(val book: Book, val existing: Book, val joins: Boolean) : Check()
         /** Writing to the other person's list: ask first. */
         data class OtherList(val book: Book) : Check()
         /** A bought wish leaves the other person's to-buy list: ask first. */
@@ -171,9 +174,11 @@ object AddBookForm {
             // the row the copy would join, else the same book with other marks ("A.Hamdi" / "A. Hamdi")
             val identity = ChangeApplier.identity(book)
             val key = BookGroups.key(book.title, book.author)
-            val existing = table?.books?.firstOrNull { ChangeApplier.identity(it) == identity }
+            val joined = table?.let { ChangeApplier.foldsInto(it.books, book) }
+            val existing = joined
+                ?: table?.books?.firstOrNull { ChangeApplier.identity(it) == identity }
                 ?: table?.books?.firstOrNull { it.signed == book.signed && BookGroups.key(it.title, it.author) == key }
-            if (existing != null) return Check.Exists(book, existing)
+            if (existing != null) return Check.Exists(book, existing, joins = joined != null)
         }
         if (!confirmedOther && me != null && fields.owner != me) return Check.OtherList(book)
         if (!confirmedOther && me != null && wishOwner != null && wishOwner != me) return Check.OtherWishes(book)

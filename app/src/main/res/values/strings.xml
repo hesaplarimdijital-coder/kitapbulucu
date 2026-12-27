@@ -291,7 +291,7 @@
     <string name="import_other_title">Write to the other list?</string>
     <string name="import_other_text">%s is not your list. Write the changes there anyway?</string>
     <string name="import_result">%1$d books added, %2$d updated, %3$d deleted.</string>
-    <string name="import_done_text">The changes are being written; the file is backed up first. If something is wrong, Ctrl+Z undoes all of them at once.</string>
+    <string name="import_done_text">The changes are being written; the file is backed up first. If something is wrong, “Undo the last change” in Settings undoes all of them at once.</string>
     <string name="import_close">Close</string>
     <string name="import_empty_value">(empty)</string>
     <string name="import_copies">%d copies</string>

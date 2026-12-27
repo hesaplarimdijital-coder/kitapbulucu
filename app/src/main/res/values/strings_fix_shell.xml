@@ -27,4 +27,12 @@
     <string name="table_key_delete">Delete the selected books</string>
     <string name="table_key_all">Select all</string>
     <string name="table_key_none">Clear the selection</string>
+    <string name="settings_undo_title">Undo the last change</string>
+    <string name="settings_undo_none">There is nothing to undo.</string>
+    <string name="same_file_title">This file is already %1$s</string>
+    <string name="same_file_text">The two lists cannot be in one file. Choose another file.</string>
+    <string name="sheet_choose">Choose the sheet</string>
+    <string name="exists_joins">Adding it raises the count to %1$d.</string>
+    <string name="exists_own_row">Its details differ from what you typed; it is added as a row of its own.</string>
+    <string name="exists_other_shelf">This book is already %1$s on shelf %2$s too; it is added as a row of its own.</string>
 </resources>

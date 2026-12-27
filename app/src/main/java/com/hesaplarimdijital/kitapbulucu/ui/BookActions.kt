@@ -93,8 +93,9 @@ class BookActions internal constructor(
     fun move(owner: Owner, book: Book) {
         val target = other(owner)
         if (hasNoFile(target)) return
-        val identity = ChangeApplier.identity(book)
-        val there = store.state(target).table?.books.orEmpty().any { ChangeApplier.identity(it) == identity }
+        // the same rule the store files it by: another edition gets a row of its own
+        val arriving = book.copy(shelf = "", extra = fitExtra(owner, book, target).extra)
+        val there = ChangeApplier.foldsInto(store.state(target).table?.books.orEmpty(), arriving) != null
         val arrival = if (there) resources.getString(R.string.move_joins, inList(target)) else resources.getString(R.string.move_unshelved)
         askMove(owner, book, target, book.copy(shelf = ""), " $arrival")
     }

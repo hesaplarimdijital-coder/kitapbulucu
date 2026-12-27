@@ -49,11 +49,16 @@ import java.util.Locale
 
 /**
  * Settings for the files' contents (S-23 … S-25): merging another Excel file, exporting both
- * lists as one workbook, fixing titles and authors typed in capitals, changes still waiting to
+ * lists as one workbook, taking back the last change (the phone's only way once its toast has gone), fixing titles and authors typed in capitals, changes still waiting to
  * be written, and restoring a backup.
  */
 @Composable
-fun DataSection(store: LibraryStore, onMerge: () -> Unit) {
+fun DataSection(
+    store: LibraryStore,
+    onMerge: () -> Unit,
+    /** "Geri al"; the shell says what was taken back. */
+    onUndo: () -> Unit = { store.undo() },
+) {
     val states by store.states.collectAsState()
     val resources = LocalContext.current.resources
     val colors = DeskTheme.colors
@@ -65,7 +70,12 @@ fun DataSection(store: LibraryStore, onMerge: () -> Unit) {
         }
     }
 
+    val lastStep by store.undoLabel.collectAsState()
+
     SettingsSection(stringResource(R.string.settings_data)) {
+        SettingLine(stringResource(R.string.settings_undo_title), subtitle = lastStep ?: stringResource(R.string.settings_undo_none)) {
+            DeskButton(stringResource(R.string.action_undo), onUndo, icon = DeskIcons.Undo, enabled = lastStep != null)
+        }
         SettingLine(stringResource(R.string.settings_merge_title), subtitle = stringResource(R.string.settings_merge_text)) {
             DeskButton(stringResource(R.string.settings_merge), onMerge, icon = AppIcons.Import)
         }

@@ -103,4 +103,14 @@ class AddBookFormTest {
         assertEquals(null, form.check)
         assertFalse(form.refused)
     }
+
+    /** As the store will file it: the count goes up only when the two can be the same row. */
+    @Test
+    fun theAnswerSaysWhetherTheCountGoesUp() {
+        fun found(fields: AddBookFields) = AddBookForm.check(fields, Owner.DAD, dad) as AddBookForm.Check.Exists
+        val same = AddBookFields(title = "Hâlâ Bekleyen Mektup", author = "Şükrü Ilgaz")
+        assertTrue("no shelf typed", found(same).joins)
+        assertTrue("the same shelf", found(same.copy(shelf = "a2")).joins)
+        assertFalse("another shelf", found(same.copy(shelf = "B4")).joins)
+    }
 }

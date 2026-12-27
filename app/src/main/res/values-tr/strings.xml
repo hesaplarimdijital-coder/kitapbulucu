@@ -290,7 +290,7 @@
     <string name="import_other_title">Öteki listeye yazılsın mı?</string>
     <string name="import_other_text">%s sizin listeniz değil. Değişiklikler yine de oraya yazılsın mı?</string>
     <string name="import_result">%1$d kitap eklendi, %2$d kitap güncellendi, %3$d kitap silindi.</string>
-    <string name="import_done_text">Değişiklikler dosyaya yazılıyor; yazmadan önce dosyanın yedeği alınır. Bir yanlışlık varsa Ctrl+Z ile hepsini birden geri alabilirsiniz.</string>
+    <string name="import_done_text">Değişiklikler dosyaya yazılıyor; yazmadan önce dosyanın yedeği alınır. Bir yanlışlık varsa Ayarlar\'daki “Son işlemi geri al” ile hepsini birden geri alabilirsiniz.</string>
     <string name="import_close">Kapat</string>
     <string name="import_empty_value">(boş)</string>
     <string name="import_copies">%d adet</string>

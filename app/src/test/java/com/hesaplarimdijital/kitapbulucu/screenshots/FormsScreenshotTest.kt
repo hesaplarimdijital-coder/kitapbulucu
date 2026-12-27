@@ -4,10 +4,15 @@ import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.view.View
 import androidx.activity.ComponentActivity
+import androidx.compose.ui.test.hasScrollToNodeAction
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.onFirst
+import androidx.compose.ui.test.performScrollToNode
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.hesaplarimdijital.kitapbulucu.model.Book
 import com.hesaplarimdijital.kitapbulucu.model.Owner
+import com.hesaplarimdijital.kitapbulucu.store.Change
 import com.hesaplarimdijital.kitapbulucu.ui.FormRequest
 import com.hesaplarimdijital.kitapbulucu.ui.Routes
 import com.hesaplarimdijital.kitapbulucu.ui.ShellFixture
@@ -123,6 +128,35 @@ class FormsScreenshotTest {
         app.open(Routes.SEARCH, WidthClass.Compact, form = FormRequest.Add("Mor Salkım", Owner.DAD), onlyMine = true)
         app.click("Kaydet")
         shot("phone-light-form-not-linked")
+    }
+
+    /** Another shelf: the book gets a row of its own, and the question says so. */
+    @Test @Config(qualifiers = DEX)
+    fun otherShelfDex() {
+        app.keyboard(true)
+        app.open(Routes.SEARCH, form = FormRequest.Add("Kalem 001"))
+        app.type("Deniz Yalın", 1)
+        app.type("C9", 2)
+        app.click("Kaydet")
+        shot("dex-light-form-other-shelf")
+    }
+
+    @Test @Config(qualifiers = PHONE)
+    fun sameFilePhone() {
+        app.open(Routes.SETTINGS, WidthClass.Compact, theme = ThemeMode.Dark)
+        app.picked = android.net.Uri.parse("content://test/ME.xlsx")
+        app.click("Başka dosya seç")
+        shot("phone-dark-same-file")
+    }
+
+    @Test @Config(qualifiers = PHONE)
+    fun undoLinePhone() {
+        app.open(Routes.SETTINGS, WidthClass.Compact)
+        compose.runOnUiThread { app.store.submit(Change.Remove(Owner.ME, listed), "“Kalem 001” silindi") }
+        app.settle()
+        compose.mainClock.advanceTimeBy(20_000)
+        compose.onAllNodes(hasScrollToNodeAction()).onFirst().performScrollToNode(hasText("Son işlemi geri al"))
+        shot("phone-light-settings-undo")
     }
 
     private fun answersOnly(name: String, width: WidthClass, theme: ThemeMode) {

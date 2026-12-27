@@ -80,6 +80,8 @@ import desktopkit.components.BannerTone
 import desktopkit.components.DeskButton
 import desktopkit.components.StatusBanner
 import desktopkit.components.DeskIcons
+import desktopkit.components.MenuButton
+import desktopkit.components.MenuEntry
 import desktopkit.components.SegmentedChoice
 import desktopkit.components.ToastResult
 import desktopkit.components.ToastState
@@ -258,8 +260,8 @@ fun AppShell(
     val phone = widthClass == WidthClass.Compact
     // "“X” silindi · Geri al" and "MKE'nin listesi güncellendi": the kit's toasts, above the bars
     val toasts = rememberToastState()
+    val undo = store?.let { rememberUndo(it, toasts) } ?: {}
     if (store != null) {
-        val undo = rememberUndo(store, toasts)
         LaunchedEffect(undoCount) { forms.once("undo", undoCount) { times -> repeat(times) { undo() } } }
         UndoToasts(store, toasts, undo)
         RefreshToasts(store, toasts)
@@ -293,7 +295,7 @@ fun AppShell(
         val shellPadding = rememberShellContentPadding()
         val clearOfBars = Modifier.padding(bottom = shellPadding.calculateBottomPadding())
         Column(Modifier.fillMaxSize().padding(top = shellPadding.calculateTopPadding())) {
-            if (store != null && picker != null) LibraryNotices(store, picker, onMap)
+            if (store != null && picker != null) LibraryNotices(store, picker, onMap, onChooseSheet = { navigator.navigate(Routes.SETTINGS) })
             Box(Modifier.weight(1f)) {
                 // the add, edit and merge forms open over the screen: slide up and fade on the phone, fade on DeX
                 AnimatedContent(
@@ -385,7 +387,7 @@ fun AppShell(
                                     description = stringResource(R.string.placeholder_wishes_text),
                                 )
                             }
-                            Routes.SETTINGS -> SettingsScreen(prefs, spec.item(route)?.label.orEmpty(), store, settings, picker, onMerge = { openForm(FormRequest.Import) }, forms, shortcutsFocus)
+                            Routes.SETTINGS -> SettingsScreen(prefs, spec.item(route)?.label.orEmpty(), store, settings, picker, onMerge = { openForm(FormRequest.Import) }, undo, forms, shortcutsFocus)
                         }
                     }
                 }
@@ -556,7 +558,7 @@ private fun RefreshToasts(store: LibraryStore, toasts: ToastState) {
 
 /** A list that could not be read and stray files next to the lists, above every screen. */
 @Composable
-private fun LibraryNotices(store: LibraryStore, picker: FilePicker, onMap: (Owner) -> Unit) {
+private fun LibraryNotices(store: LibraryStore, picker: FilePicker, onMap: (Owner) -> Unit, onChooseSheet: () -> Unit) {
     val states by store.states.collectAsState()
     val warning by store.warning.collectAsState()
     val resources = LocalContext.current.resources
@@ -638,13 +640,15 @@ private fun LibraryNotices(store: LibraryStore, picker: FilePicker, onMap: (Owne
             key("failed-" + state.owner) {
                 Appear {
                     val needsMapping = state.failure == LoadFailure.NO_HEADER
+                    // Settings has the sheets to choose from
+                    val needsSheet = state.failure == LoadFailure.SHEET_GONE && state.sheetNames.isNotEmpty()
                     StatusBanner(
                         tone = BannerTone.Error,
                         title = LibraryTexts.listName(resources, state.owner),
                         text = LibraryTexts.failure(resources, state.failure ?: LoadFailure.IO),
                         modifier = noticeWidth,
-                        actionLabel = stringResource(if (needsMapping) R.string.setup_map_columns else R.string.action_retry),
-                        onAction = { if (needsMapping) onMap(state.owner) else store.refresh() },
+                        actionLabel = stringResource(if (needsMapping) R.string.setup_map_columns else if (needsSheet) R.string.sheet_choose else R.string.action_retry),
+                        onAction = { if (needsMapping) onMap(state.owner) else if (needsSheet) onChooseSheet() else store.refresh() },
                         secondaryActionLabel = stringResource(R.string.action_choose_other_file),
                         onSecondaryAction = { picker.pick(state.owner) },
                     )
@@ -667,7 +671,7 @@ private fun LibraryNotices(store: LibraryStore, picker: FilePicker, onMap: (Owne
 }
 
 @Composable
-private fun SettingsScreen(prefs: DeskPreferences, title: String, store: LibraryStore?, settings: AppSettings?, picker: FilePicker?, onMerge: () -> Unit, forms: FormHost, shortcutsFocus: Int) {
+private fun SettingsScreen(prefs: DeskPreferences, title: String, store: LibraryStore?, settings: AppSettings?, picker: FilePicker?, onMerge: () -> Unit, onUndo: () -> Unit, forms: FormHost, shortcutsFocus: Int) {
     // on the phone the settings run on under the glass bottom bar
     val shellPadding = rememberShellContentPadding()
     val list = rememberLazyListState()
@@ -685,7 +689,7 @@ private fun SettingsScreen(prefs: DeskPreferences, title: String, store: Library
     LazyColumn(Modifier.fillMaxSize().verticalScrollbar(list), state = list, contentPadding = PaddingValues(bottom = shellPadding.calculateBottomPadding())) {
         item { PageHeader(title) }
         if (store != null && settings != null && picker != null) item { LibrarySection(store, settings, picker) }
-        if (store != null) item { DataSection(store, onMerge) }
+        if (store != null) item { DataSection(store, onMerge, onUndo) }
         item { AppearanceSection(prefs) }
         item { InputSection(prefs) }
         if (keyboard) {
@@ -738,6 +742,11 @@ private fun LibrarySection(store: LibraryStore, settings: AppSettings, picker: F
                     { picker.pick(owner) },
                     icon = DeskIcons.Folder,
                 )
+            }
+            if (state.failure == LoadFailure.SHEET_GONE && state.sheetNames.isNotEmpty()) {
+                SettingLine(stringResource(R.string.setup_sheet)) {
+                    MenuButton(stringResource(R.string.sheet_choose), { state.sheetNames.map { name -> MenuEntry.Item(name, { store.chooseSheet(owner, name) }) } })
+                }
             }
         }
         val folderText = stringResource(R.string.settings_folder_text) +

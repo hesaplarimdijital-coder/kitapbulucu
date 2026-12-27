@@ -397,11 +397,7 @@ private fun Questions(state: AddFormState, submit: (confirmedDuplicate: Boolean)
             )
             is AddBookForm.Check.Exists -> ConfirmDialog(
                 title = current.existing.title,
-                text = stringResource(
-                    R.string.add_exists,
-                    inList(resources, state.fields.owner),
-                    if (current.existing.shelf.isBlank()) stringResource(R.string.add_exists_no_shelf) else stringResource(R.string.add_exists_shelf, current.existing.shelf),
-                ),
+                text = existsText(resources, state.fields.owner, current),
                 actions = listOf(DialogAction(stringResource(R.string.add_one_more), primary = true) { submit(true) }, cancel),
                 onDismiss = dismiss,
             )
@@ -435,6 +431,17 @@ internal fun FormProblem(text: String, attempt: Int) {
         runCatching { bring.bringIntoView() }
     }
     Text(text, Modifier.bringIntoViewRequester(bring), style = DeskTheme.type.body, color = DeskTheme.colors.danger)
+}
+
+/** Where the book already is, and what adding it once more will do: raise the count there, or make a row of its own. */
+private fun existsText(resources: android.content.res.Resources, owner: Owner, found: AddBookForm.Check.Exists): String {
+    val there = found.existing
+    if (!found.joins && there.shelf.isNotBlank() && found.book.shelf.isNotBlank() && Shelves.key(there.shelf) != Shelves.key(found.book.shelf)) {
+        return resources.getString(R.string.exists_other_shelf, inList(resources, owner), there.shelf)
+    }
+    val where = if (there.shelf.isBlank()) resources.getString(R.string.add_exists_no_shelf) else resources.getString(R.string.add_exists_shelf, there.shelf)
+    val then = if (found.joins) resources.getString(R.string.exists_joins, there.copies + found.book.copies) else resources.getString(R.string.exists_own_row)
+    return resources.getString(R.string.add_exists, inList(resources, owner), where) + " " + then
 }
 
 private fun inList(resources: android.content.res.Resources, owner: Owner): String =

@@ -5,6 +5,12 @@ import android.net.Uri
 import android.os.SystemClock
 import android.view.KeyEvent
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.LocalActivityResultRegistryOwner
+import androidx.activity.result.ActivityResultRegistry
+import androidx.activity.result.ActivityResultRegistryOwner
+import androidx.activity.result.contract.ActivityResultContract
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.core.app.ActivityOptionsCompat
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
@@ -69,7 +75,18 @@ class ShellFixture(private val compose: AndroidComposeTestRule<ActivityScenarioR
     lateinit var store: LibraryStore
         private set
     private lateinit var nav: NavHostController
+    val documents = FakeDocuments()
     val forms = FormHost()
+
+    /** What the system's file picker answers with. */
+    var picked: Uri? = null
+    private val pickers = object : ActivityResultRegistryOwner {
+        override val activityResultRegistry = object : ActivityResultRegistry() {
+            override fun <I, O> onLaunch(requestCode: Int, contract: ActivityResultContract<I, O>, input: I, options: ActivityOptionsCompat?) {
+                dispatchResult(requestCode, android.app.Activity.RESULT_OK, android.content.Intent().setData(picked))
+            }
+        }
+    }
     var addFocus by mutableIntStateOf(0)
     var wishFocus by mutableIntStateOf(0)
     var mergeFocus by mutableIntStateOf(0)
@@ -90,7 +107,6 @@ class ShellFixture(private val compose: AndroidComposeTestRule<ActivityScenarioR
         onlyMine: Boolean = false,
         me: Owner = Owner.ME,
     ) {
-        val documents = FakeDocuments()
         val links = FileLinks(context.getSharedPreferences("shell-links", Context.MODE_PRIVATE))
         val dad = (1..60).map { Book("Defter %03d".format(it), "Yazar %03d".format((it * 37) % 100), "A" + (it % 12 + 1)) }
         val mine = (1..60).map { Book("Kalem %03d".format(it), "Deniz Yalın", "B" + (it % 5 + 1), copies = if (it == 5) 3 else 1) }
@@ -109,7 +125,7 @@ class ShellFixture(private val compose: AndroidComposeTestRule<ActivityScenarioR
                 Box(Modifier.fillMaxSize().background(DeskTheme.colors.background)) {
                     val prefs = rememberDeskPreferences(accents = AppPalette.accents)
                     nav = rememberNavController()
-                    if (shown) {
+                    if (shown) CompositionLocalProvider(LocalActivityResultRegistryOwner provides pickers) {
                         AppShell(
                             prefs, width, nav, store, settings, rememberFilePicker(store),
                             onShortcut = { if (it == AppShortcuts.UNDO) undoCount++ },

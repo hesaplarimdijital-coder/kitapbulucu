@@ -1,11 +1,13 @@
 package com.hesaplarimdijital.kitapbulucu.ui
 
 import android.content.res.Configuration
+import android.net.Uri
 import androidx.activity.ComponentActivity
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsFocused
+import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasScrollToNodeAction
@@ -25,10 +27,13 @@ import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.hesaplarimdijital.kitapbulucu.model.Book
+import com.hesaplarimdijital.kitapbulucu.model.BookTable
 import com.hesaplarimdijital.kitapbulucu.model.Owner
+import com.hesaplarimdijital.kitapbulucu.store.Change
 import com.hesaplarimdijital.kitapbulucu.ui.importing.PickedFile
 import com.hesaplarimdijital.kitapbulucu.xlsx.Sheet
 import com.hesaplarimdijital.kitapbulucu.xlsx.Workbook
+import com.hesaplarimdijital.kitapbulucu.xlsx.XlsxWriter
 import desktopkit.shell.WidthClass
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -384,7 +389,7 @@ class FormsTest {
         app.click("Birleştirmeye dön")
         // another screen: the ticks are kept, and stay on their book when the list changes meanwhile
         app.click("Kütüphane")
-        compose.runOnUiThread { app.store.submit(com.hesaplarimdijital.kitapbulucu.store.Change.Add(Owner.ME, Book("Mavi Tren", "Nur Akın")), "x") }
+        compose.runOnUiThread { app.store.submit(Change.Add(Owner.ME, Book("Mavi Tren", "Nur Akın")), "x") }
         app.mergeFocus++
         app.settle()
         val plan = state.plan!!
@@ -545,7 +550,7 @@ class FormsTest {
         app.undoCount++
         app.settle()
         assertTrue(app.shows("Geri alınacak bir işlem yok"))
-        compose.runOnUiThread { app.store.submit(com.hesaplarimdijital.kitapbulucu.store.Change.Remove(Owner.ME, kalem1), "“Kalem 001” silindi") }
+        compose.runOnUiThread { app.store.submit(Change.Remove(Owner.ME, kalem1), "“Kalem 001” silindi") }
         app.settle()
         assertEquals(59, app.books().size)
         app.undoCount++
@@ -581,5 +586,82 @@ class FormsTest {
         }
         assertFalse(app.shows("Tabloda"))
         assertFalse(app.shows("Ctrl+N"))
+    }
+
+    /** The toast has gone and the phone has no Ctrl+Z: Settings names the step and takes it back. */
+    @Test
+    @Config(qualifiers = PHONE)
+    fun settingsTakesBackTheLastChange() {
+        open(Routes.SETTINGS, WidthClass.Compact)
+        val list = compose.onAllNodes(hasScrollToNodeAction()).onFirst()
+        list.performScrollToNode(hasText("Son işlemi geri al"))
+        compose.onNodeWithText("Geri alınacak bir işlem yok.").assertExists()
+        compose.onNodeWithText("Geri al").assertIsNotEnabled()
+        compose.runOnUiThread { app.store.submit(Change.Remove(Owner.ME, kalem1), "“Kalem 001” silindi") }
+        app.settle()
+        compose.mainClock.advanceTimeBy(20_000)
+        app.settle()
+        // the note about the first write has come above the list
+        list.performScrollToNode(hasText("“Kalem 001” silindi"))
+        assertTrue("on the line, no longer as a toast", compose.onAllNodes(hasText("“Kalem 001” silindi")).fetchSemanticsNodes().size == 1)
+        app.click("Geri al")
+        assertEquals(60, app.books().size)
+        assertTrue(app.shows("Geri alındı: “Kalem 001” silindi"))
+        compose.onNodeWithText("Geri alınacak bir işlem yok.").assertExists()
+    }
+
+    @Test
+    fun theQuestionSaysWhatAddingWillDo() {
+        open()
+        fun ask(title: String, author: String, shelf: String) {
+            compose.runOnUiThread { app.forms.close() }
+            app.settle()
+            openForm(FormRequest.Add(title))
+            app.type(author, 1)
+            app.type(shelf, 2)
+            app.click("Kaydet")
+        }
+        ask("Kalem 005", "Deniz Yalın", "")
+        assertTrue(app.shows("Bu kitap zaten Barış'ın listesinde: Raf B1. Eklerseniz adedi 4 olur."))
+        app.click("Vazgeç")
+        ask("Kalem 005", "Deniz Yalın", "C9")
+        assertTrue(app.shows("Bu kitap Barış'ın listesinde, B1 rafında da var; ayrı satır olarak eklenir."))
+        app.click("Bir kopya daha ekle")
+        assertEquals(listOf("B1" to 3, "C9" to 1), app.books().filter { it.title == "Kalem 005" }.map { it.shelf to it.copies })
+    }
+
+    // --------------------------------------------------------------- files
+
+    @Test
+    fun theOtherListsFileIsRefusedWithAReason() {
+        open(Routes.SETTINGS)
+        app.picked = Uri.parse("content://test/DAD.xlsx")
+        compose.onAllNodes(hasText("Başka dosya seç") and hasClickAction())[1].performClick()
+        app.settle()
+        assertTrue(app.shows("Bu dosya zaten MKE'nin listesi"))
+        assertTrue(app.shows("İki liste aynı dosyada olamaz. Başka bir dosya seçin."))
+        app.click("Tamam")
+        assertEquals("nothing changed", 60, app.books().size)
+    }
+
+    @Test
+    fun aSheetThatIsGoneCanBeChosenAgainInSettings() {
+        val uri = Uri.parse("content://test/ME.xlsx")
+        fun file(vararg sheets: String) = XlsxWriter.write(sheets.map { BookTable(listOf(Book("$it kitabı"))).toSheetSpec(it) })
+        open()
+        app.documents.bytes[uri] = file("Eski", "Kitaplar")
+        compose.runOnUiThread { app.store.refresh(); app.store.chooseSheet(Owner.ME, "Kitaplar") }
+        app.settle()
+        assertEquals(listOf("Kitaplar kitabı"), app.books().map { it.title })
+        app.documents.bytes[uri] = file("Eski", "Yeni", "Daha yeni")
+        compose.runOnUiThread { app.store.refresh() }
+        app.settle()
+        assertTrue(app.shows("Listenin hangi sayfada olduğunu yeniden seçin.", part = true))
+        // the notice leads to Settings, where the sheets are
+        app.click("Sayfayı seç")
+        app.clickLast("Sayfayı seç")
+        app.click("Yeni")
+        assertEquals(listOf("Yeni kitabı"), app.books().map { it.title })
+        assertFalse(app.shows("Sayfayı seç"))
     }
 }

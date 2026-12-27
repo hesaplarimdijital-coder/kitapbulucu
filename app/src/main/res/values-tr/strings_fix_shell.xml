@@ -27,4 +27,12 @@
     <string name="table_key_delete">Seçili kitapları sil</string>
     <string name="table_key_all">Hepsini seç</string>
     <string name="table_key_none">Seçimi kaldır</string>
+    <string name="settings_undo_title">Son işlemi geri al</string>
+    <string name="settings_undo_none">Geri alınacak bir işlem yok.</string>
+    <string name="same_file_title">Bu dosya zaten %1$s</string>
+    <string name="same_file_text">İki liste aynı dosyada olamaz. Başka bir dosya seçin.</string>
+    <string name="sheet_choose">Sayfayı seç</string>
+    <string name="exists_joins">Eklerseniz adedi %1$d olur.</string>
+    <string name="exists_own_row">Bilgileri yazdıklarınızdan farklı; ayrı satır olarak eklenir.</string>
+    <string name="exists_other_shelf">Bu kitap %1$s, %2$s rafında da var; ayrı satır olarak eklenir.</string>
 </resources>
