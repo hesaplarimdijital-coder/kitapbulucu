@@ -169,13 +169,13 @@ class LibraryStore(
      * [onUndo] runs when the step is undone, for state kept outside the files (the shelf list).
      *
      * False when nothing was recorded: one of the changes is for a to-buy list that cannot be
-     * changed now ([LibraryState.wishesBlocked]), or a move between two lists that are the same file. The whole step is refused then, not a part of it.
+     * changed now ([LibraryState.wishesBlocked]), or books would move between two lists that are one
+     * file. The whole step is refused then, not a part of it.
      */
     fun submitAll(changes: List<Change>, label: String? = null, onUndo: (() -> Unit)? = null): Boolean {
         if (changes.isEmpty()) return true
         if (changes.any(::isRefused)) return false
-        // linked by an older version: see [relink]
-        if (links.link(Owner.DAD)?.uri.let { it != null && it == links.link(Owner.ME)?.uri } && changes.any { it is Change.Add } && changes.distinctBy { it.owner }.size > 1) return false
+        if (movesWithinOneFile(changes)) return false
         val now = clock()
         var tidy = changes.map { change ->
             when (change) {
@@ -212,6 +212,12 @@ class LibraryStore(
             refreshNow()
         }
         return true
+    }
+
+    /** Both lists may have been linked to one file by an older version; see [relink] for what a move would do there. */
+    private fun movesWithinOneFile(changes: List<Change>): Boolean {
+        val uri = links.link(Owner.DAD)?.uri ?: return false
+        return uri == links.link(Owner.ME)?.uri && changes.any { it is Change.Add } && changes.distinctBy { it.owner }.size > 1
     }
 
     /** A change to a to-buy list that cannot be written back as it is; see [LibraryState.wishesBlocked]. */
@@ -460,9 +466,9 @@ class LibraryStore(
 
     /**
      * Puts a backup back (S-24): the file as it is now is backed up first (when that fails nothing is
-     * written), then the backup's bytes are written and read back. Changes still pending for that list are dropped, since
-     * they were made on top of what is being replaced; so are changes to the other list that wait
-     * for one of them ([Change.waitFor]). [onResult] gets false on any failure.
+     * written), then the backup's bytes are written and read back. Changes still pending for that
+     * list are dropped, since they were made on top of what is being replaced; so are changes to the
+     * other list that wait for one of them ([Change.waitFor]). [onResult] gets false on any failure.
      */
     fun restore(owner: Owner, backup: java.io.File, onResult: (Boolean) -> Unit = {}) {
         val replaced = pending.forOwner(owner).map { it.id } // what is done from now on is meant for the restored list
