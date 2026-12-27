@@ -803,7 +803,8 @@ class LibraryStore(
         /** Only wishes were waiting and their sheet cannot be changed: nothing was written, they stay pending. */
         class WishesHeld(val blocked: WishesBlocked) : Written()
 
-        class Failed(val failure: WriteFailure, val detail: LoadFailure? = null) : Written()
+        /** [touched]: the document may not be as it was any more. */
+        class Failed(val failure: WriteFailure, val detail: LoadFailure? = null, val touched: Boolean = false) : Written()
     }
 
     /**
@@ -860,13 +861,13 @@ class LibraryStore(
             try {
                 commit(owner, link, changes, now, hadRows)
             } catch (e: RuntimeException) {
-                Written.Failed(WriteFailure.CANNOT_WRITE)
+                Written.Failed(WriteFailure.CANNOT_WRITE, touched = true) // for all that is known
             }
         }
         when (outcome) {
             is Written.Ok -> maybeWritten.removeAll(changes.mapTo(HashSet()) { it.id })
             is Written.WishesHeld -> maybeWritten.removeAll(fresh.toSet())
-            is Written.Failed -> if (outcome.failure in UNTOUCHED || outcome.failure == WriteFailure.CANNOT_READ) maybeWritten.removeAll(fresh.toSet())
+            is Written.Failed -> if (!outcome.touched) maybeWritten.removeAll(fresh.toSet())
         }
         if (linkVersion(owner) != version) {
             // another file was chosen meanwhile: what this write brought in is done, the rest is about the new file
@@ -888,7 +889,7 @@ class LibraryStore(
                         wishesBlocked = if (outcome.failure == WriteFailure.NOT_XLSX) WishesBlocked.NOT_XLSX else current.wishesBlocked,
                     ),
                 )
-                return outcome.failure !in UNTOUCHED
+                return outcome.touched || outcome.failure == WriteFailure.CANNOT_READ // a file that could not be read needs no second try
             }
             is Written.WishesHeld -> {
                 update(state(owner).copy(wishesBlocked = outcome.blocked, writeFailure = null, pendingChanges = pending.forOwner(owner).size))
@@ -920,6 +921,12 @@ class LibraryStore(
 
     /** On the IO thread. */
     private fun commit(owner: Owner, link: FileLinks.Link, changes: List<Change>, now: Long, hadRows: Boolean): Written {
+        repeat(COMMIT_TRIES) { commitOnce(owner, link, changes, now, hadRows)?.let { return it } }
+        return Written.Failed(WriteFailure.CANNOT_WRITE)
+    }
+
+    /** One try at [commit]; null, with nothing written, when somebody saved the document after step 1. */
+    private fun commitOnce(owner: Owner, link: FileLinks.Link, changes: List<Change>, now: Long, hadRows: Boolean): Written? {
         // 1. the file as it is right now
         val original = try {
             documents.readBytes(link.uri)
@@ -970,21 +977,32 @@ class LibraryStore(
         } catch (e: Exception) {
             return Written.Failed(WriteFailure.BACKUP)
         }
-        // 5. the write itself
+        // 5. the write itself, unless somebody saved the document while the new workbook was being made
+        val latest = try {
+            documents.readBytes(link.uri)
+        } catch (e: DocumentException) {
+            return Written.Failed(WriteFailure.CANNOT_READ, loadFailure(e))
+        }
+        if (!latest.contentEquals(original)) return null
         try {
             documents.writeBytes(link.uri, bytes)
         } catch (e: DocumentException) {
-            return Written.Failed(if (e.failure == DocumentFailure.NO_PERMISSION) WriteFailure.NO_PERMISSION else WriteFailure.CANNOT_WRITE)
+            return when (e.failure) {
+                // refused before the first byte
+                DocumentFailure.NO_PERMISSION -> Written.Failed(WriteFailure.NO_PERMISSION)
+                DocumentFailure.NOT_FOUND -> Written.Failed(WriteFailure.CANNOT_WRITE)
+                else -> Written.Failed(WriteFailure.CANNOT_WRITE, touched = true)
+            }
         }
         // 6. what the document holds now
         val readBack = try {
             documents.readBytes(link.uri)
         } catch (e: DocumentException) {
-            return Written.Failed(WriteFailure.READ_BACK)
+            return Written.Failed(WriteFailure.READ_BACK, touched = true)
         }
         val readBackHash = LibraryCache.hashOf(readBack)
         if (readBackHash != LibraryCache.hashOf(bytes) && !readsBackAs(readBack, expected)) {
-            return Written.Failed(WriteFailure.READ_BACK)
+            return Written.Failed(WriteFailure.READ_BACK, touched = true)
         }
         // what the document holds is what the next read compares with, so the app's own write is never "updated"
         return Written.Ok(readBack, readBackHash, parsed, info, table, wishes, landing, applied.surprises + wished.surprises, otherSheets)
@@ -1081,8 +1099,8 @@ class LibraryStore(
     companion object {
         const val UNDO_LIMIT = 50
 
-        /** The failures after which the document is as it was (one that cannot even be read needs no second try). */
-        private val UNTOUCHED = setOf(WriteFailure.NOT_XLSX, WriteFailure.VERIFY, WriteFailure.BACKUP, WriteFailure.NO_PERMISSION)
+        /** How often a write starts over because the document changed while it was being prepared. */
+        private const val COMMIT_TRIES = 3
 
         /** Excel's lock file, Drive's and Dropbox's conflicted copies. */
         fun isStrayFile(name: String): Boolean {

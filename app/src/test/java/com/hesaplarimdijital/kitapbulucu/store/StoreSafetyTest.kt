@@ -640,13 +640,29 @@ class StoreSafetyTest {
         assertEquals(listOf(alfa, beta, delta, gama), fileBooks())
     }
 
-    @Ignore("fix-store stage B: S-22")
     @Test
     fun aSaveBetweenTheReadAndTheWriteIsKept() {
         val store = started(workbook(alfa))
         docs.afterRead = { docs.bytes[dadUri] = workbook(alfa, beta) }
         store.submit(Change.Add(Owner.DAD, gama))
         assertEquals(listOf(alfa, beta, gama), fileBooks())
+    }
+
+    @Test
+    fun aDocumentThatNeverStandsStillIsNotWrittenOver() {
+        val store = started(workbook(alfa))
+        var saves = 0
+        fun saveAgain() {
+            docs.bytes[dadUri] = workbook(alfa, beta.copy(copies = ++saves))
+            docs.afterRead = ::saveAgain
+        }
+        docs.afterRead = ::saveAgain
+        store.submit(Change.Add(Owner.DAD, gama))
+        docs.afterRead = null
+        assertEquals(WriteFailure.CANNOT_WRITE, store.state(Owner.DAD).writeFailure)
+        assertEquals(listOf(alfa, beta.copy(copies = saves)), fileBooks()) // nobody's save was lost
+        store.refresh()
+        assertEquals(listOf(alfa, beta.copy(copies = saves), gama), fileBooks())
     }
 
     // ------------------------------------------------------------------ sheets
