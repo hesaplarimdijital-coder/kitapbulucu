@@ -82,7 +82,10 @@ class LibraryStore(
     /** Changed only through [setUndoSteps], which keeps [undoLabel] in step. */
     private var undoStack: List<UndoStep> = emptyList()
 
-    private class UndoStep(val label: String, val inverses: List<Change>, val onUndo: (() -> Unit)?)
+    private class UndoStep(val label: String, val ids: List<String>, val inverses: List<Change>, val onUndo: (() -> Unit)?)
+
+    /** Pending changes that a write is bringing, or may have brought, into their file: undoing them takes a change back. */
+    private val maybeWritten = HashSet<String>()
 
     /** The step just made, for the "Geri al" bar; null once undone or dismissed. */
     data class LastStep(val label: String, val at: Long)
@@ -190,7 +193,7 @@ class LibraryStore(
         }
         if (label != null) {
             val inverses = inverses(tidy)
-            setUndoSteps((undoStack + UndoStep(label, inverses, onUndo)).takeLast(UNDO_LIMIT))
+            setUndoSteps((undoStack + UndoStep(label, tidy.map { it.id }, inverses, onUndo)).takeLast(UNDO_LIMIT))
             _lastStep.value = LastStep(label, now)
         }
         pending.addAll(tidy)
@@ -224,8 +227,23 @@ class LibraryStore(
         setUndoSteps(undoStack.dropLast(1))
         _lastStep.value = null
         step.onUndo?.invoke()
-        submitAll(step.inverses, label = null)
+        if (isUnwritten(step)) {
+            pending.discard(step.ids)
+            Owner.entries.forEach(::refreshShown)
+            scope.launch {
+                rebuildIndex()
+                refreshNow()
+            }
+        } else {
+            submitAll(step.inverses, label = null)
+        }
         return true
+    }
+
+    /** True when no part of [step] can be in a file yet: then it is simply dropped, and a file that cannot be written keeps nothing waiting. */
+    private fun isUnwritten(step: UndoStep): Boolean {
+        val waiting = pending.all().mapTo(HashSet()) { it.id }
+        return step.ids.all { it in waiting && it !in maybeWritten }
     }
 
     /**
@@ -812,12 +830,19 @@ class LibraryStore(
         val now = clock()
         val hadRows = hadRows(owner)
         val version = linkVersion(owner)
+        val fresh = changes.map { it.id }.filter { it !in maybeWritten }
+        maybeWritten.addAll(fresh)
         val outcome = withContext(io) {
             try {
                 commit(owner, link, changes, now, hadRows)
             } catch (e: RuntimeException) {
                 Written.Failed(WriteFailure.CANNOT_WRITE)
             }
+        }
+        when (outcome) {
+            is Written.Ok -> maybeWritten.removeAll(changes.mapTo(HashSet()) { it.id })
+            is Written.WishesHeld -> maybeWritten.removeAll(fresh.toSet())
+            is Written.Failed -> if (outcome.failure in UNTOUCHED || outcome.failure == WriteFailure.CANNOT_READ) maybeWritten.removeAll(fresh.toSet())
         }
         if (linkVersion(owner) != version) {
             // another file was chosen meanwhile: what this write brought in is done, the rest is about the new file
@@ -1004,7 +1029,13 @@ class LibraryStore(
 
     private fun refreshShown(owner: Owner) {
         val current = state(owner)
-        update(current.copy(table = shown(owner) ?: current.table, wishes = shownWishes(owner) ?: current.wishes, pendingChanges = pending.forOwner(owner).size))
+        val waiting = pending.forOwner(owner).size
+        update(
+            current.copy(
+                table = shown(owner) ?: current.table, wishes = shownWishes(owner) ?: current.wishes, pendingChanges = waiting,
+                writeFailure = current.writeFailure.takeIf { waiting > 0 },
+            ),
+        )
     }
 
     private fun announceUpdate(owner: Owner, at: Long) {

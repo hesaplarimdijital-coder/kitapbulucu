@@ -338,7 +338,6 @@ class StoreSafetyTest {
         assertEquals(listOf(alfa, Book("Yapıştırma", "PDF")), fileBooks())
     }
 
-    @Ignore("fix-store stage B: S-14")
     @Test
     fun undoingAStepThatWasNeverWrittenLeavesNothingWaiting() {
         val store = started(workbook(alfa), workbook(beta, sheet = "Benim"))
@@ -353,6 +352,28 @@ class StoreSafetyTest {
         assertEquals(0, store.pendingChanges(Owner.DAD).size + store.pendingChanges(Owner.ME).size)
         assertEquals(listOf(beta), store.state(Owner.ME).table!!.books)
         assertEquals(listOf(beta), fileBooks(meUri))
+    }
+
+    @Test
+    fun undoingAStepThatMayBeInTheFileTakesItBack() {
+        val store = started(workbook(alfa))
+        docs.failReadBack = true
+        store.submit(Change.Add(Owner.DAD, gama), "ekle")
+        assertEquals(WriteFailure.READ_BACK, store.state(Owner.DAD).writeFailure)
+        assertEquals(listOf(alfa, gama), fileBooks()) // it did arrive
+        store.undo()
+        assertEquals(0, store.pendingChanges(Owner.DAD).size)
+        assertEquals(listOf(alfa), fileBooks().filter { it.copies == 1 && it != gama })
+    }
+
+    @Test
+    fun undoDuringTheWriteTakesTheChangeBack() {
+        val store = started(workbook(alfa))
+        docs.afterRead = { meanwhile { store.undo() } }
+        store.submit(Change.Add(Owner.DAD, gama), "ekle")
+        assertEquals(listOf(alfa), fileBooks())
+        assertEquals(listOf(alfa), store.state(Owner.DAD).table!!.books)
+        assertEquals(0, store.pendingChanges(Owner.DAD).size)
     }
 
     // ------------------------------------------------------------------ backups and undo

@@ -67,6 +67,14 @@ class PendingChanges(private val file: File) {
         save()
     }
 
+    /** Drops the changes with these [ids] unwritten, and what waits for them, as [clear] does. */
+    @Synchronized
+    fun discard(ids: Collection<String>) {
+        ensureLoaded()
+        drop(HashSet(ids))
+        save()
+    }
+
     /** Removes the changes with these [ids] and, step by step, every change that waits for a removed one. */
     private fun drop(ids: MutableSet<String>) {
         do {
