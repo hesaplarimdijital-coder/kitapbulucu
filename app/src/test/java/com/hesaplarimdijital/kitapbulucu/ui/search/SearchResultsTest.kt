@@ -373,4 +373,19 @@ class SearchResultsTest {
         assertFalse(app.isOpen())
         assertTrue(highlighted("Defter 03"))
     }
+
+    // ---- T-10: the keyboard's action key
+
+    /** On a tablet used by touch as well, not only on the phone. */
+    @Test
+    fun theKeyboardsSearchKeyKeepsTheResults() {
+        app.open("defter", InputMode.Touch)
+        val field = compose.onNode(hasSetTextAction())
+        assertEquals(ImeAction.Search, field.fetchSemanticsNode().config[SemanticsProperties.ImeAction])
+        field.performImeAction()
+        app.settle()
+        assertEquals("the keyboard is put away", 1, app.keyboardHides)
+        assertEquals("defter", app.query())
+        app.row("Defter 03").assertExists()
+    }
 }

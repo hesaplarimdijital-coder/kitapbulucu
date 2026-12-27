@@ -332,7 +332,8 @@ fun SearchScreen(
                     focus = field,
                     focusKey = focusKey,
                     onQueryChange = ::search,
-                    onSearchAction = { if (phone) keyboard?.hide() },
+                    // the results are there already: the keyboard's Search key only puts it away, on a tablet too
+                    onSearchAction = { keyboard?.hide() },
                     onKey = ::onKey,
                 )
                 Row(verticalAlignment = Alignment.CenterVertically) {
