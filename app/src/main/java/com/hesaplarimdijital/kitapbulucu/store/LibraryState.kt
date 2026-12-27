@@ -20,6 +20,8 @@ enum class LoadFailure {
     NOT_FOUND, NO_PERMISSION, IO, TOO_LARGE, OLD_XLS, NOT_A_SPREADSHEET, DAMAGED,
     /** The sheet has no row with the known column headers. */
     NO_HEADER,
+    /** The sheet the user chose is not in the workbook any more; another one is not taken for it. */
+    SHEET_GONE,
 }
 
 /** Why an owner's to-buy list cannot be changed now; the store takes no wish changes while it is so. */

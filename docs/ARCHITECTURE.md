@@ -131,6 +131,7 @@ Ad ve yazar düzeltmesi (1.2.0): `store/TitleCaseFix` iki liste için `Change.Ed
   - Yazılamayan ama dokunulmamış dosya yine okunur: başkasının değişikliği görünür. Bekleyen taşıma yalnızca o kitabın sonraki değişikliklerini bekletir, listenin gerisini değil.
   - Okuma/yazma ve yedek geri yükleme aynı kilitle (`Mutex`) sıraya girer; geri yüklemeden önce şimdiki dosya yedeklenemezse geri yüklenmez.
   - Dosya, sayfa ya da eşleme değişince (`linkVersions`) süren okuma ve yazmanın getirdiği atılır. Aynı dosya iki listeye birden bağlanamaz. Yedek geri yükleme, başka dosya ya da başka sayfa o listenin geri alma geçmişini siler.
+  - Kullanıcının seçtiği sayfa dosyada yoksa başka sayfa onun yerine konmaz: daha önce görülmemiş tek dolu sayfa varsa o adı değişmiş sayfadır ve seçim onunla gider; yoksa `LoadFailure.SHEET_GONE` (Ayarlar'da sayfa sorulur). Boşaltılan seçili sayfa yine listedir.
   - Hiç yazılmamış adım geri alınınca ters değişiklik eklenmez, bekleyenlerden düşer.
   - Adı kalmayan ve içi boşalan sütun dosyadan çıkar. Dosyanın taşıyamayacağı denetim karakterleri kaydederken atılır.
 

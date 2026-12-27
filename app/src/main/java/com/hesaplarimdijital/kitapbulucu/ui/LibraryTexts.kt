@@ -68,6 +68,7 @@ object LibraryTexts {
             LoadFailure.NOT_A_SPREADSHEET -> R.string.failure_not_a_spreadsheet
             LoadFailure.DAMAGED -> R.string.failure_damaged
             LoadFailure.NO_HEADER -> R.string.failure_no_header
+            LoadFailure.SHEET_GONE -> R.string.failure_sheet_gone
         },
     )
 

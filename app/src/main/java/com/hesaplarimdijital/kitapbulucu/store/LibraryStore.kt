@@ -661,13 +661,14 @@ class LibraryStore(
                     val current = state(owner)
                     update(
                         current.copy(
-                            status = LoadStatus.FAILED, failure = parsed.failure, sheetNames = parsed.preview?.filledSheetNames.orEmpty(), fromCache = current.table != null,
+                            status = LoadStatus.FAILED, failure = parsed.failure, sheetNames = sheetNames(parsed), fromCache = current.table != null,
                             wishesBlocked = if (parsed.failure == LoadFailure.OLD_XLS) WishesBlocked.NOT_XLSX else current.wishesBlocked,
                         ),
                     )
                 }
                 is Parsed.Ok -> {
                     setPreview(owner, parsed.preview)
+                    followSheet(owner, parsed.sheetName)
                     val current = state(owner)
                     val changedAt = if (knownHash != null) now else null // the first read is not a change
                     val updatedAt = latest(latest(current.updatedAt, outcome.info?.lastModified), changedAt)
@@ -691,6 +692,15 @@ class LibraryStore(
             }
         }
     }
+
+    /** The user's choice of a sheet goes with the sheet when it is renamed in Excel. */
+    private fun followSheet(owner: Owner, sheetName: String) {
+        if (links.sheetName(owner).let { it != null && it != sheetName }) links.setSheetName(owner, sheetName)
+    }
+
+    /** The sheets to choose from after a failed read; when the chosen one is gone even a single other one has to be offered. */
+    private fun sheetNames(parsed: Parsed.Failed): List<String> =
+        if (parsed.failure == LoadFailure.SHEET_GONE) parsed.preview?.sheets.orEmpty().map { it.name } else parsed.preview?.filledSheetNames.orEmpty()
 
     /** Keeps the cached copy, last of all so that the screens never wait for it; a copy of a file no longer linked goes again. */
     private suspend fun saveCopy(owner: Owner, version: Int, bytes: ByteArray, meta: LibraryCache.Meta) {
@@ -759,17 +769,25 @@ class LibraryStore(
         // the to-buy sheet is never the library, whatever its place in the workbook (a text file is named after itself)
         val candidates = if (isText) workbook.sheets else workbook.sheets.filterNot { Wishes.isSheetName(it.name) }
         val filled = candidates.filter { !it.isEmpty }
-        val wanted = links.sheetName(owner)
-        val sheet = filled.firstOrNull { it.name == wanted } ?: filled.firstOrNull() ?: candidates.firstOrNull()
-            ?: return Parsed.Failed(LoadFailure.NO_HEADER)
+        val wanted = links.sheetName(owner)?.takeIf { isText || !Wishes.isSheetName(it) } // chosen before the to-buy list existed
+        val sheet = if (wanted != null && !isText) {
+            // a chosen sheet stays the list even when it was emptied; renamed, it is the one sheet not seen before
+            val known = _previews.value[owner]?.sheets?.mapTo(HashSet()) { it.name }
+            candidates.firstOrNull { it.name == wanted } ?: filled.singleOrNull { known != null && it.name !in known }
+                ?: return Parsed.Failed(LoadFailure.SHEET_GONE, filled.takeIf { it.isNotEmpty() }?.let { WorkbookPreview(it.map(::firstRows), wanted) })
+        } else {
+            filled.firstOrNull { it.name == wanted } ?: filled.firstOrNull() ?: candidates.firstOrNull()
+        } ?: return Parsed.Failed(LoadFailure.NO_HEADER)
         val preview = WorkbookPreview(
-            sheets = (filled.ifEmpty { listOf(sheet) }).map { Sheet(it.name, it.rows.take(WorkbookPreview.ROWS)) },
+            sheets = filled.ifEmpty { listOf(sheet) }.map(::firstRows),
             selected = sheet.name,
         )
         if (sheet.isEmpty) return Parsed.Ok(BookTable(emptyList()), emptyList(), preview.filledSheetNames, preview, workbook, sheet.name, wishes)
         val parsed = BookTable.parse(sheet, links.mapping(owner)) ?: return Parsed.Failed(LoadFailure.NO_HEADER, preview)
         return Parsed.Ok(parsed.table, parsed.problems, preview.filledSheetNames, preview, workbook, sheet.name, wishes)
     }
+
+    private fun firstRows(sheet: Sheet) = Sheet(sheet.name, sheet.rows.take(WorkbookPreview.ROWS))
 
     /** The to-buy list of [workbook]. Two filled sheets of that name ("Alınacaklar", "Alinacaklar") are not guessed between: neither is changed. */
     private fun findWishes(workbook: Workbook): FoundWishes {
@@ -893,7 +911,8 @@ class LibraryStore(
                         wishesBlocked = if (outcome.failure == WriteFailure.NOT_XLSX) WishesBlocked.NOT_XLSX else current.wishesBlocked,
                     ),
                 )
-                return outcome.touched || outcome.failure == WriteFailure.CANNOT_READ // a file that could not be read needs no second try
+                // a file that could not be read needs no second try, except to show its sheets and columns to choose from
+                return outcome.touched || outcome.failure == WriteFailure.CANNOT_READ && outcome.detail !in setOf(LoadFailure.NO_HEADER, LoadFailure.SHEET_GONE)
             }
             is Written.WishesHeld -> {
                 update(state(owner).copy(wishesBlocked = outcome.blocked, writeFailure = null, pendingChanges = pending.forOwner(owner).size))
@@ -905,6 +924,7 @@ class LibraryStore(
                 val displayName = outcome.info?.displayName ?: current.displayName ?: link.displayName
                 hashes[owner] = outcome.hash
                 setPreview(owner, outcome.parsed.preview)
+                followSheet(owner, outcome.parsed.sheetName)
                 setBase(owner, outcome.table, outcome.wishes)
                 update(
                     LibraryState(

@@ -20,7 +20,6 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
-import org.junit.Ignore
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
@@ -705,7 +704,6 @@ class StoreSafetyTest {
 
     // ------------------------------------------------------------------ sheets
 
-    @Ignore("fix-store stage B: S-18")
     @Test
     fun aRenamedSheetIsNotReplacedByAnother() {
         val old = BookTable(listOf(beta)).toSheetSpec("Eski")
@@ -716,5 +714,52 @@ class StoreSafetyTest {
         docs.bytes[dadUri] = file("Kitaplar 2026")
         store.refresh()
         assertEquals(listOf(alfa), store.state(Owner.DAD).table!!.books)
+        assertEquals("Kitaplar 2026", links().sheetName(Owner.DAD)) // the choice goes with it
+        docs.bytes[dadUri] = file("Kitaplar 2027")
+        store.submit(Change.Add(Owner.DAD, gama)) // renamed again right before a write
+        val sheets = XlsxReader.read(docs.bytes.getValue(dadUri).inputStream()).sheets
+        assertEquals(listOf(listOf(beta), listOf(alfa, gama)), sheets.map { BookTable.parse(it)!!.table.books })
+        assertEquals("Kitaplar 2027", links().sheetName(Owner.DAD))
+    }
+
+    @Test
+    fun aChosenSheetThatIsGoneIsAskedAboutNotGuessed() {
+        fun sheet(name: String, vararg books: Book) = BookTable(books.toList()).toSheetSpec(name)
+        val wish = Wishes.toSheetSpec(BookTable(listOf(Book("Deniz Feneri"))), "Alınacaklar")!!
+        for (left in listOf(listOf(sheet("Eski", beta), wish), listOf(sheet("Eski", beta), sheet("Yeni", gama), sheet("Daha yeni", gama), wish))) {
+            val store = started(XlsxWriter.write(listOf(sheet("Eski", beta), sheet("Kitaplar", alfa), wish)))
+            store.chooseSheet(Owner.DAD, "Kitaplar")
+            docs.bytes[dadUri] = XlsxWriter.write(left)
+            store.refresh()
+            val state = store.state(Owner.DAD)
+            assertEquals(LoadFailure.SHEET_GONE, state.failure)
+            assertEquals(listOf(alfa), state.table!!.books) // the last good list stays
+            assertEquals(left.dropLast(1).map { it.name }, state.sheetNames) // the to-buy sheet is not offered
+
+            store.submit(Change.Add(Owner.DAD, gama))
+            assertEquals(WriteFailure.CANNOT_READ, store.state(Owner.DAD).writeFailure)
+            assertEquals(LoadFailure.SHEET_GONE, store.state(Owner.DAD).failure)
+            assertEquals(left.dropLast(1).map { it.name }, store.state(Owner.DAD).sheetNames)
+            assertEquals(left.size, XlsxReader.read(docs.bytes.getValue(dadUri).inputStream()).sheets.size)
+            assertEquals(listOf(beta), fileBooks()) // nothing went into another sheet
+
+            store.chooseSheet(Owner.DAD, "Eski")
+            assertEquals(listOf(beta, gama), store.state(Owner.DAD).table!!.books)
+            folder.root.resolve("library").deleteRecursively()
+            links().clear(Owner.DAD)
+        }
+    }
+
+    @Test
+    fun aChosenSheetThatWasEmptiedStaysChosen() {
+        val old = BookTable(listOf(beta)).toSheetSpec("Eski")
+        val store = started(XlsxWriter.write(listOf(old, BookTable(listOf(alfa)).toSheetSpec("Kitaplar"))))
+        store.chooseSheet(Owner.DAD, "Kitaplar")
+        docs.bytes[dadUri] = XlsxWriter.write(listOf(old, SheetSpec.plain("Kitaplar", emptyList())))
+        store.refresh()
+        assertEquals(emptyList<Book>(), store.state(Owner.DAD).table!!.books)
+        store.submit(Change.Add(Owner.DAD, gama))
+        assertEquals(listOf(beta), fileBooks())
+        assertEquals(listOf(gama), store.state(Owner.DAD).table!!.books)
     }
 }

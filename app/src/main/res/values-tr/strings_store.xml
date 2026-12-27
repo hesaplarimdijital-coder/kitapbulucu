@@ -4,4 +4,5 @@
     <string name="landed_removed_some">“%1$s” için bu arada başka kopya eklenmişti; yalnızca sizinki çıkarıldı.</string>
     <string name="notice_pending_unreadable_title">Bekleyen bazı değişiklikler okunamadı</string>
     <string name="notice_pending_unreadable_text">Uygulama kapanmadan hemen önce yaptığınız değişiklikler listelere yazılmamış olabilir. Son değişikliklerinizi kontrol edin, eksik olanları yeniden yapın.</string>
+    <string name="failure_sheet_gone">Seçtiğiniz sayfa artık dosyada yok; adı değişmiş ya da silinmiş olabilir. Ayarlar\'dan doğru sayfayı seçin.</string>
 </resources>
