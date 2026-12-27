@@ -47,11 +47,14 @@ class PendingChanges(private val file: File) {
         save()
     }
 
-    /** Takes out changes that have been written; whatever waited for them may go now. */
+    /**
+     * Takes out changes that have been written; whatever waited for them may go now. False when the
+     * file still has them (a full device): after a restart they would be waiting again.
+     */
     @Synchronized
-    fun remove(ids: Collection<String>) {
+    fun remove(ids: Collection<String>): Boolean {
         ensureLoaded()
-        if (changes.removeAll { it.id in ids }) save()
+        return !changes.removeAll { it.id in ids } || save()
     }
 
     /**
@@ -97,14 +100,13 @@ class PendingChanges(private val file: File) {
 
     /**
      * Writes the file. On a full device the changes stay in memory and are written to their Excel file as
-     * usual; the older pending file stays as it was.
+     * usual; the older pending file stays as it was. False then.
      */
-    private fun save() {
-        try {
-            write()
-        } catch (e: IOException) {
-            // nothing more to do here: see above
-        }
+    private fun save(): Boolean = try {
+        write()
+        true
+    } catch (e: IOException) {
+        false
     }
 
     private fun write() {

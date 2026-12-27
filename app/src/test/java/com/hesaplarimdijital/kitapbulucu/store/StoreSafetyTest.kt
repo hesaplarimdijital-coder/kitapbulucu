@@ -364,7 +364,7 @@ class StoreSafetyTest {
         assertEquals(listOf(alfa, gama), fileBooks()) // it did arrive
         store.undo()
         assertEquals(0, store.pendingChanges(Owner.DAD).size)
-        assertEquals(listOf(alfa), fileBooks().filter { it.copies == 1 && it != gama })
+        assertEquals(listOf(alfa), fileBooks())
     }
 
     @Test
@@ -543,7 +543,6 @@ class StoreSafetyTest {
 
     // ------------------------------------------------------------------ writes that were not confirmed
 
-    @Ignore("fix-store stage B: S-4")
     @Test
     fun anAddThatReachedTheFileIsNotMadeTwice() {
         val store = started(workbook(alfa, beta))
@@ -556,7 +555,6 @@ class StoreSafetyTest {
         assertEquals(0, store.state(Owner.DAD).pendingChanges)
     }
 
-    @Ignore("fix-store stage B: S-4")
     @Test
     fun aRemoveThatReachedTheFileDoesNotTakeTheTwin() {
         val twin = alfa.copy(shelf = "Z9", note = "ikinci")
@@ -567,7 +565,6 @@ class StoreSafetyTest {
         assertEquals(listOf(twin, beta), fileBooks())
     }
 
-    @Ignore("fix-store stage B: S-4")
     @Test
     fun aNewTitleThatReachedTheFileIsNotAddedAgain() {
         val store = started(workbook(alfa, beta))
@@ -577,7 +574,6 @@ class StoreSafetyTest {
         assertEquals(listOf(alfa.copy(title = "Bambaşka"), beta), fileBooks())
     }
 
-    @Ignore("fix-store stage B: S-4")
     @Test
     fun aKilledAppDoesNotWriteTheSameChangeAgain() {
         val library = folder.root.resolve("library")
@@ -592,7 +588,6 @@ class StoreSafetyTest {
         assertEquals(listOf(alfa, beta, gama), fileBooks())
     }
 
-    @Ignore("fix-store stage B: S-3")
     @Test
     fun aWriteCutShortIsFinishedByTheNextOne() {
         val store = started(workbook(alfa, beta))
@@ -604,7 +599,6 @@ class StoreSafetyTest {
         assertNull(store.state(Owner.DAD).writeFailure)
     }
 
-    @Ignore("fix-store stage B: S-3")
     @Test
     fun aWriteCutShortIsFinishedAfterARestart() {
         started(workbook(alfa, beta)).apply {
@@ -617,7 +611,6 @@ class StoreSafetyTest {
         assertNotNull(store.state(Owner.DAD).table)
     }
 
-    @Ignore("fix-store stage B: S-4")
     @Test
     fun aSaveOnTopOfAnUnconfirmedWriteKeepsBoth() {
         val store = started(workbook(alfa, beta))
@@ -627,6 +620,51 @@ class StoreSafetyTest {
         docs.bytes[dadUri] = workbook(alfa, beta, gama, delta)
         store.refresh()
         assertEquals(listOf(alfa, beta, gama, delta), fileBooks())
+    }
+
+    @Test
+    fun aHalfWrittenWishListIsFinishedToo() {
+        val wish = Book("Deniz Feneri", "Ferit Ağaoğlu")
+        val store = started(workbook(alfa))
+        docs.failReadBack = true
+        store.submit(Change.Add(Owner.DAD, wish, list = BookList.WISHES))
+        docs.emptyOnWrite = true
+        store.submitAll(listOf(Change.Add(Owner.DAD, wish), Change.Remove(Owner.DAD, wish, list = BookList.WISHES)))
+        store.refresh()
+        assertEquals(listOf(alfa, wish), fileBooks())
+        assertEquals(emptyList<Book>(), store.state(Owner.DAD).wishes!!.books)
+        assertEquals(1, XlsxReader.read(docs.bytes.getValue(dadUri).inputStream()).sheets.size)
+        assertNull(store.state(Owner.DAD).writeFailure)
+    }
+
+    /** Only what the app's own write left behind is replaced; a file somebody put there is not. */
+    @Test
+    fun anotherFileInThePlaceOfAHalfWrittenOneIsLeftAlone() {
+        for (other in listOf("Kitap Adı;Yazar\nBeta;İki\n".toByteArray(), rawSheet(listOf("bir", "iki"), listOf("üç", "dört")), byteArrayOf(0, 1, 2, 3))) {
+            val store = started(workbook(alfa))
+            docs.emptyOnWrite = true
+            store.submit(Change.Add(Owner.DAD, gama))
+            docs.bytes[dadUri] = other
+            store.refresh()
+            assertTrue(other.contentEquals(docs.bytes.getValue(dadUri)))
+            assertEquals(1, store.pendingChanges(Owner.DAD).size)
+            folder.root.resolve("library").deleteRecursively()
+        }
+    }
+
+    @Test
+    fun aMergeOfThousandsIsJudgedQuickly() {
+        val books = List(5_000) { Book("Kitap $it", "Yazar ${it % 300}", "A${it % 40}") }
+        val store = started(workbook(alfa))
+        docs.failReadBack = true
+        store.submitAll(books.map { Change.Add(Owner.DAD, it) })
+        docs.bytes[dadUri] = XlsxWriter.write(listOf(BookTable(fileBooks() + beta).toSheetSpec("Babam")))
+        val started = System.nanoTime()
+        store.refresh()
+        val millis = (System.nanoTime() - started) / 1_000_000
+        assertEquals(5_002, fileBooks().size)
+        assertEquals(0, store.pendingChanges(Owner.DAD).size)
+        assertTrue("5,000 changes took $millis ms", millis < 5_000)
     }
 
     @Test
