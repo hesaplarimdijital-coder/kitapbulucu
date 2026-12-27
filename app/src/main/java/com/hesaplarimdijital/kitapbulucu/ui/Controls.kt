@@ -165,16 +165,29 @@ fun FormField(
 }
 
 /**
- * Counts what the user changes in the app's own text fields. The activity gives Ctrl+Z to the window
+ * Counts what the user changes in the app's own text fields, typed or chosen from a field's list; a
+ * form that empties itself after "Kaydet" does not count. The activity gives Ctrl+Z to the window
  * first; a field takes the key even with nothing to take back, and only this tells the two apart.
  */
 object TextEdits {
     var count = 0
         private set
+    private var change: Any? = null
+    private var countAtChange = 0
 
     fun noted() {
         count++
     }
+
+    /** The library was just changed ([step]): what is typed from now on comes after it. The same step again changes nothing. */
+    fun libraryChanged(step: Any) {
+        if (step === change) return
+        change = step
+        countAtChange = count
+    }
+
+    /** True when the user has changed no text since the library change [step]. */
+    fun noneSince(step: Any): Boolean = step === change && count == countAtChange
 }
 
 /** One button of a [ConfirmDialog]. */

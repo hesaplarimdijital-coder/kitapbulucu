@@ -27,6 +27,7 @@ import com.hesaplarimdijital.kitapbulucu.R
 import com.hesaplarimdijital.kitapbulucu.model.ShelfGroup
 import com.hesaplarimdijital.kitapbulucu.model.Shelves
 import com.hesaplarimdijital.kitapbulucu.ui.FormField
+import com.hesaplarimdijital.kitapbulucu.ui.TextEdits
 import desktopkit.components.DeskIconButton
 import desktopkit.components.DeskIcons
 import desktopkit.components.MenuEntry
@@ -78,7 +79,10 @@ fun ShelfField(
             entries = choices.map { group ->
                 MenuEntry.Item(
                     if (group.note.isEmpty()) group.shelf else group.shelf + " · " + group.note,
-                    { onValueChange(group.shelf) },
+                    {
+                        TextEdits.noted() // chosen, not typed, but the user's edit all the same
+                        onValueChange(group.shelf)
+                    },
                     checked = Shelves.key(group.shelf) == Shelves.key(value),
                 )
             },

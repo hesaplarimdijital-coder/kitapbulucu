@@ -88,6 +88,7 @@ fun SuggestField(
     fun pick(text: String) {
         closedFor = text
         marked = -1
+        TextEdits.noted() // chosen, not typed, but the user's edit all the same
         onValueChange(text)
     }
 

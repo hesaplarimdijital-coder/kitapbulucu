@@ -36,12 +36,16 @@ import com.hesaplarimdijital.kitapbulucu.ui.theme.LargeWindowText
 import com.hesaplarimdijital.kitapbulucu.ui.theme.AppPalette
 import desktopkit.settings.rememberDeskPreferences
 import desktopkit.shell.ShellNavigator
+import desktopkit.shell.WidthClass
 import kotlinx.coroutines.launch
 
 class MainActivity : ComponentActivity() {
 
     /** Set by the composition; runs a shortcut's action. */
     private var perform: (String) -> Boolean = { false }
+
+    /** Set by the composition; true while the undo toast can be on screen: the shell is there and no phone form hides it. */
+    private var toastsShown: () -> Boolean = { false }
 
     /** Reads both files again on start, on window focus and every minute (ARCHITECTURE 7). */
     private val autoRefresh by lazy {
@@ -58,6 +62,8 @@ class MainActivity : ComponentActivity() {
         if (isPhoneSized(screen.x, screen.y, resources.displayMetrics.density)) {
             requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
         }
+        // noted in the moment of the change, before the next key: undoKey asks what was typed after it
+        lifecycleScope.launch { App.store(this@MainActivity).lastStep.collect { step -> step?.let(TextEdits::libraryChanged) } }
         enableEdgeToEdge()
         setContent {
             val prefs = rememberDeskPreferences(accents = AppPalette.accents)
@@ -98,6 +104,7 @@ class MainActivity : ComponentActivity() {
                 }
             }
             DesktopKitRoot(prefs, fonts = AppFonts.desk, colors = { AppPalette.warm(it, prefs.accent) }) { widthClass ->
+                toastsShown = { mapping == null && settings.setupDone && !forms.hidesToasts(phone = widthClass == WidthClass.Compact) }
                 val picker = rememberFilePicker(store)
                 // Ctrl+O: choose the file of this device's own list again; before setup asked whose it is there is none
                 LaunchedEffect(openFile) { if (openFile > 0) settings.me?.let(picker::pick) }
@@ -138,15 +145,19 @@ class MainActivity : ComponentActivity() {
     }
 
     /**
-     * Ctrl+Z belongs to the text field with the cursor: it takes back typing. Only when the field had
-     * nothing to take back, and the toast that offers Ctrl+Z for the last library change is still on
-     * screen, that change is undone: on Ara the cursor never leaves the search field. Without a field
-     * the key always means the library.
+     * While the toast offers Ctrl+Z for the last library change and nothing has been typed since that
+     * change, the key takes the change back at once, also with the cursor in a text field: on Ara it
+     * never leaves the search field. As soon as something is typed after the change, the key belongs
+     * to the text field with the cursor and takes back typing; only when the field had nothing to
+     * take back, and the toast is still up, the change is undone. After the toast has gone a field
+     * keeps the key. Without a field the key always means the library.
      */
     private fun undoKey(event: KeyEvent): Boolean {
+        val offered = App.store(this).lastStep.value.takeIf { toastsShown() }
+        if (offered != null && TextEdits.noneSince(offered)) return perform(AppShortcuts.UNDO)
         val edits = TextEdits.count
         val taken = super.dispatchKeyEvent(event)
-        if (taken && (TextEdits.count != edits || App.store(this).lastStep.value == null)) return true
+        if (taken && (TextEdits.count != edits || offered == null)) return true
         return perform(AppShortcuts.UNDO)
     }
 
