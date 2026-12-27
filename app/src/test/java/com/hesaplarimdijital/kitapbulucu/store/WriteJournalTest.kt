@@ -56,7 +56,7 @@ class WriteJournalTest {
     fun aNoteThatIsNotWholeSaysNothing() {
         val journal = journal()
         journal.open(Owner.DAD, "content://a", listOf("x"), emptyList(), before, after)
-        file("writing-DAD-before.xlsx").writeBytes(byteArrayOf(1))
+        file("writing-DAD-before-a.xlsx").writeBytes(byteArrayOf(1))
         assertNull(journal.load(Owner.DAD, "content://a"))
         journal.open(Owner.DAD, "content://a", listOf("x"), emptyList(), before, after)
         assertNotNull(journal.load(Owner.DAD, "content://a"))
@@ -64,15 +64,31 @@ class WriteJournalTest {
         assertNull(journal.load(Owner.DAD, "content://a"))
     }
 
+    /** Whatever step of the next note fails (a full device, the app killed), the last write is still known as it was. */
     @Test
-    fun aNoteThatCannotBeWrittenStopsTheWrite() {
-        file("writing-DAD-after.xlsx").mkdirs()
-        try {
-            journal().open(Owner.DAD, "content://a", listOf("x"), emptyList(), before, after)
-        } catch (e: IOException) {
-            assertNull(journal().load(Owner.DAD, "content://a"))
-            return
+    fun aNoteThatCannotBeWrittenStopsTheWriteAndLeavesTheOldOne() {
+        for (failing in 1..3) for (half in listOf(false, true)) {
+            journal().open(Owner.DAD, "content://a", listOf("x"), listOf("z"), before, after)
+            var step = 0
+            val full = WriteJournal(folder.root) { file, bytes ->
+                if (++step == failing) {
+                    if (half) file.writeBytes(bytes.copyOf(bytes.size / 2))
+                    throw IOException("no space left")
+                }
+                file.writeBytes(bytes)
+            }
+            try {
+                full.open(Owner.DAD, "content://a", listOf("y"), emptyList(), after, before)
+                fail("a write without its note")
+            } catch (e: IOException) {
+                val entry = journal().load(Owner.DAD, "content://a")!!
+                assertEquals(setOf("x"), entry.ids)
+                assertEquals(setOf("z"), entry.done)
+                assertArrayEquals(before, entry.before)
+                assertArrayEquals(after, entry.after)
+            }
         }
-        fail("a write without its note")
+        journal().open(Owner.DAD, "content://a", listOf("y"), emptyList(), after, before)
+        assertEquals(setOf("y"), journal().load(Owner.DAD, "content://a")!!.ids)
     }
 }

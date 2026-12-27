@@ -233,7 +233,6 @@ class ReviewStoreTest {
     private fun unblockNote() = blocked.forEach { if (it.isDirectory) it.delete() }
 
     /** The write was cut short; at the retry the device is full, so the new note cannot be saved. Once there is room again the list must repair itself. */
-    @Ignore("R-3")
     @Test
     fun aRetryThatCannotNoteItselfDoesNotForgetTheHalfWrite() {
         val store = started(workbook(alfa))
@@ -250,7 +249,6 @@ class ReviewStoreTest {
     }
 
     /** The write arrived but was not confirmed; the retry cannot note itself; the app restarts. The deleted twin must not take the other row along. */
-    @Ignore("R-3")
     @Test
     fun aRetryThatCannotNoteItselfDoesNotRepeatTheChange() {
         val twin = alfa.copy(shelf = "Z9", note = "imzasız kopya")
