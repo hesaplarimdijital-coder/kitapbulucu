@@ -9,6 +9,8 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.defaultMinSize
@@ -47,10 +49,16 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEvent
 import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.isAltPressed
+import androidx.compose.ui.input.key.isCtrlPressed
+import androidx.compose.ui.input.key.isMetaPressed
 import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onKeyEvent
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
+import androidx.compose.ui.input.key.utf16CodePoint
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.res.stringResource
@@ -161,6 +169,11 @@ internal suspend fun LazyListState.reveal(index: Int) {
     }
 }
 
+/** Whether one of the opened result's buttons has the keyboard focus. */
+private class ButtonFocus {
+    var focused = false
+}
+
 /** What a result is known by while the list around it changes: its title and author, folded. */
 private val BookGroup.key: String get() = holdings.first().groupKey
 
@@ -168,7 +181,8 @@ private val BookGroup.key: String get() = holdings.first().groupKey
  * Type, see whose shelf the book is on: a search field, the All / MKE / Barış filter and one
  * row per book, with the library above the shelf on the right. A row opens in place to show the
  * details (copies, signed, publisher, year, ISBN, note). The cursor stays in the field: arrow
- * keys move the selection, Enter opens and closes it, Esc closes it or clears the search.
+ * keys move the selection, Enter opens and closes it, Tab goes on to its buttons, F2 edits the
+ * book, Esc closes the row or clears the search.
  */
 @OptIn(androidx.compose.ui.ExperimentalComposeUiApi::class)
 @Composable
@@ -244,6 +258,47 @@ fun SearchScreen(
     }
     val selected = remember(shown, selectedKey, selectedAt, pointer) { highlighted() }
     val opened = remember(shown, openedKey) { placeOf(openedKey) }
+    fun onKey(key: Key): Boolean = when (key) {
+        Key.DirectionDown -> if (shown.isNotEmpty()) { highlight((highlighted() + 1).coerceIn(0, shown.lastIndex)); true } else false
+        Key.DirectionUp -> if (shown.isNotEmpty()) { highlight((highlighted() - 1).coerceIn(0, shown.lastIndex)); true } else false
+        Key.Enter, Key.NumPadEnter -> shown.getOrNull(highlighted())?.let { openedKey = if (openedKey == it.key) null else it.key; true } ?: false
+        // with several holdings the key cannot know which one is meant: their buttons do
+        Key.F2 -> shown.getOrNull(highlighted())?.holdings?.singleOrNull()?.let { actions?.edit(it.owner, it.book); true } ?: false
+        Key.Escape -> when {
+            placeOf(openedKey) >= 0 -> { openedKey = null; true }
+            query.isNotEmpty() -> { search(""); true }
+            else -> false
+        }
+        else -> false
+    }
+    val field = remember { FocusRequester() }
+    // Tab takes the focus to the opened result's buttons. The search goes on from there: the keys
+    // the field knows work the same, and a letter goes to the field with the cursor behind it.
+    fun onButtonKey(event: KeyEvent): Boolean {
+        if (event.type != KeyEventType.KeyDown || event.isCtrlPressed || event.isAltPressed || event.isMetaPressed) return false
+        // 0 for keys that type nothing, negative for an accent waiting for its letter; Space presses the button
+        val typed = event.utf16CodePoint
+        return when {
+            event.key == Key.Escape || event.key == Key.F2 -> onKey(event.key)
+            event.key == Key.DirectionDown || event.key == Key.DirectionUp -> onKey(event.key).also { field.requestFocus() }
+            event.key == Key.Backspace || (typed > 32 && !typed.toChar().isISOControl()) -> {
+                search(if (event.key == Key.Backspace) query.dropLast(1) else query + typed.toChar())
+                field.requestFocus()
+                true
+            }
+            else -> false
+        }
+    }
+    // The buttons go away when the row closes or its book is deleted, and with them the focus: the
+    // cursor returns to the field, so typing always reaches it.
+    val buttons = remember { ButtonFocus() }
+    val focusLeaves = remember(shown, openedKey) { buttons.focused }
+    LaunchedEffect(shown, openedKey) {
+        if (focusLeaves) {
+            buttons.focused = false
+            runCatching { field.requestFocus() }
+        }
+    }
     val list = rememberLazyListState()
     // the header items before the first result row
     val firstRowItem = if (groups.isEmpty() && suggestions.isNotEmpty()) 1 else 0
@@ -267,22 +322,11 @@ fun SearchScreen(
             Column(Modifier.widthIn(max = 760.dp).fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(dimens.gapM)) {
                 SearchField(
                     query = query,
+                    focus = field,
                     focusKey = focusKey,
                     onQueryChange = ::search,
                     onSearchAction = { if (phone) keyboard?.hide() },
-                    onKey = { key ->
-                        when (key) {
-                            Key.DirectionDown -> if (shown.isNotEmpty()) { highlight((highlighted() + 1).coerceIn(0, shown.lastIndex)); true } else false
-                            Key.DirectionUp -> if (shown.isNotEmpty()) { highlight((highlighted() - 1).coerceIn(0, shown.lastIndex)); true } else false
-                            Key.Enter, Key.NumPadEnter -> shown.getOrNull(highlighted())?.let { openedKey = if (openedKey == it.key) null else it.key; true } ?: false
-                            Key.Escape -> when {
-                                placeOf(openedKey) >= 0 -> { openedKey = null; true }
-                                query.isNotEmpty() -> { search(""); true }
-                                else -> false
-                            }
-                            else -> false
-                        }
-                    },
+                    onKey = ::onKey,
                 )
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     val filters = listOf<Pair<Owner?, String>>(
@@ -327,7 +371,7 @@ fun SearchScreen(
         // both files again (touch only; F5 and the automatic checks stay)
         val shellPadding = rememberShellContentPadding()
         val refreshing by store.userRefreshing.collectAsState()
-        PullToRefresh(refreshing, store::refresh, Modifier.fillMaxSize()) {
+        PullToRefresh(refreshing, store::refresh, Modifier.fillMaxSize().onKeyEvent(::onButtonKey)) {
             LazyColumn(
                 // with a mouse (DeX) a thin scrollbar shows where the list is
                 Modifier.fillMaxSize().verticalScrollbar(list),
@@ -408,6 +452,7 @@ fun SearchScreen(
                                 group = group,
                                 selected = position == selected,
                                 opened = position == opened,
+                                buttons = buttons,
                                 modifier = rowModifier,
                                 onClick = {
                                     highlight(position)
@@ -415,7 +460,7 @@ fun SearchScreen(
                                 },
                             )
                         }
-                        if (pointer && shown.isNotEmpty()) item { KeyHints(rowModifier.padding(vertical = dimens.gapM)) }
+                        if (pointer && shown.isNotEmpty()) item { KeyHints(opened >= 0, rowModifier.padding(vertical = dimens.gapM)) }
                     }
                 }
                 item { Spacer(Modifier.height(dimens.gapL)) }
@@ -425,12 +470,11 @@ fun SearchScreen(
 }
 
 @Composable
-private fun SearchField(query: String, focusKey: Int, onQueryChange: (String) -> Unit, onSearchAction: () -> Unit, onKey: (Key) -> Boolean) {
+private fun SearchField(query: String, focus: FocusRequester, focusKey: Int, onQueryChange: (String) -> Unit, onSearchAction: () -> Unit, onKey: (Key) -> Boolean) {
     val colors = DeskTheme.colors
     val dimens = DeskTheme.dimens
     val touch = DeskTheme.inputMode == InputMode.Touch
     val shape = RoundedCornerShape(dimens.radiusCard)
-    val focus = remember { FocusRequester() }
     var focused by remember { mutableStateOf(false) }
     // The field keeps its own cursor (as FormField does): a text from outside, such as the search
     // that is still there on return, has it at the end.
@@ -499,7 +543,7 @@ private fun fieldStyle(touch: Boolean): TextStyle = DeskTheme.type.body.copy(fon
  * under the library's name. Opens in place to show the details.
  */
 @Composable
-private fun ResultRow(actions: com.hesaplarimdijital.kitapbulucu.ui.BookActions?, group: BookGroup, selected: Boolean, opened: Boolean, modifier: Modifier, onClick: () -> Unit) {
+private fun ResultRow(actions: com.hesaplarimdijital.kitapbulucu.ui.BookActions?, group: BookGroup, selected: Boolean, opened: Boolean, buttons: ButtonFocus, modifier: Modifier, onClick: () -> Unit) {
     val colors = DeskTheme.colors
     val dimens = DeskTheme.dimens
     val touch = DeskTheme.inputMode == InputMode.Touch
@@ -517,7 +561,8 @@ private fun ResultRow(actions: com.hesaplarimdijital.kitapbulucu.ui.BookActions?
             .animateContentSize(tween(OPEN_MILLIS))
             .background(background, shape)
             .then(if (opened) Modifier.border(1.dp, colors.border, shape) else Modifier)
-            // the cursor stays in the search field; the row is reached with the arrow keys
+            // the cursor stays in the search field; the row is reached with the arrow keys, the
+            // buttons of an opened one with Tab
             .focusProperties { canFocus = false }
             .deskClickable(interaction, onClick, role = Role.Button),
     ) {
@@ -552,7 +597,7 @@ private fun ResultRow(actions: com.hesaplarimdijital.kitapbulucu.ui.BookActions?
                 for (hit in group.holdings) HoldingSummary(hit)
             }
         }
-        if (opened) Details(group, actions, Modifier.padding(start = dimens.gapM, end = dimens.gapM, bottom = dimens.gapM))
+        if (opened) Details(group, actions, Modifier.padding(start = dimens.gapM, end = dimens.gapM, bottom = dimens.gapM).onFocusChanged { buttons.focused = it.hasFocus })
         Box(Modifier.fillMaxWidth().height(1.dp).background(if (opened) colors.surface else colors.border))
     }
 }
@@ -634,9 +679,9 @@ private fun Details(group: BookGroup, actions: com.hesaplarimdijital.kitapbulucu
                         }
                     } else {
                         Row(horizontalArrangement = Arrangement.spacedBy(dimens.gapS)) {
-                            DeskButton(stringResource(R.string.action_edit), { actions.edit(hit.owner, book) }, modifier = Modifier.focusProperties { canFocus = false })
-                            DeskButton(stringResource(R.string.action_move), { actions.move(hit.owner, book) }, modifier = Modifier.focusProperties { canFocus = false })
-                            DeskButton(stringResource(R.string.action_delete), { actions.delete(hit.owner, book) }, modifier = Modifier.focusProperties { canFocus = false })
+                            DeskButton(stringResource(R.string.action_edit), { actions.edit(hit.owner, book) })
+                            DeskButton(stringResource(R.string.action_move), { actions.move(hit.owner, book) })
+                            DeskButton(stringResource(R.string.action_delete), { actions.delete(hit.owner, book) })
                         }
                     }
                 }
@@ -659,18 +704,22 @@ private fun Pill(text: String) {
 }
 
 @Composable
-private fun KeyHints(modifier: Modifier) {
-    val colors = DeskTheme.colors
-    Row(modifier, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-        KeyCap("↑")
-        KeyCap("↓")
-        Text(stringResource(R.string.search_keys_move), style = DeskTheme.type.labelSmall, color = colors.textTertiary)
-        Spacer(Modifier.width(12.dp))
-        KeyCap("Enter")
-        Text(stringResource(R.string.search_keys_open), style = DeskTheme.type.labelSmall, color = colors.textTertiary)
-        Spacer(Modifier.width(12.dp))
-        KeyCap("Esc")
-        Text(stringResource(R.string.search_keys_clear), style = DeskTheme.type.labelSmall, color = colors.textTertiary)
+@OptIn(ExperimentalLayoutApi::class)
+private fun KeyHints(opened: Boolean, modifier: Modifier) {
+    FlowRow(modifier, horizontalArrangement = Arrangement.spacedBy(18.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        KeyHint(stringResource(R.string.search_keys_move), "↑", "↓")
+        KeyHint(stringResource(R.string.search_keys_open), "Enter")
+        if (opened) KeyHint(stringResource(R.string.search_keys_buttons), "Tab")
+        KeyHint(stringResource(R.string.search_keys_edit), "F2")
+        KeyHint(stringResource(R.string.search_keys_clear), "Esc")
+    }
+}
+
+@Composable
+private fun KeyHint(text: String, vararg keys: String) {
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        keys.forEach { KeyCap(it) }
+        Text(text, style = DeskTheme.type.labelSmall, color = DeskTheme.colors.textTertiary)
     }
 }
 

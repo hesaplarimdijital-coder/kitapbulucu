@@ -91,7 +91,91 @@ class SearchResultsTest {
         assertEquals("the shelf wraps", 2, app.drawn("Raf " + SearchFixture.LONG_SHELF).size)
     }
 
+    // ---- D-16: the found book by keyboard
+
+    @Test
+    fun arrowsAndEscOnAButtonAreTheSearchKeys() {
+        app.open("defter", InputMode.Pointer)
+        app.press(KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_TAB)
+        assertEquals("Düzenle", app.focus())
+        // the first Esc closes the details and gives the cursor back; the search stays
+        app.press(KeyEvent.KEYCODE_ESCAPE)
+        assertFalse(app.isOpen())
+        assertEquals("field", app.focus())
+        assertEquals("defter", app.query())
+        app.press(KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_TAB, KeyEvent.KEYCODE_DPAD_DOWN)
+        assertEquals("field", app.focus())
+        app.press(KeyEvent.KEYCODE_F2)
+        assertEquals(listOf("ME Defter 02"), app.edited)
+    }
+
+    @Test
+    fun f2EditsTheHighlightedBookOnlyWhenItIsInOnePlace() {
+        app.open("defter", InputMode.Pointer)
+        app.press(KeyEvent.KEYCODE_DPAD_DOWN, KeyEvent.KEYCODE_DPAD_DOWN, KeyEvent.KEYCODE_F2)
+        assertEquals(listOf("ME Defter 03"), app.edited)
+        compose.onNode(hasSetTextAction()).performTextInput("x")
+        repeat(8) { app.press(KeyEvent.KEYCODE_DEL) }
+        "ortak".forEach { app.press(KeyEvent.keyCodeFromString("KEYCODE_" + it.uppercase(java.util.Locale.ROOT))) }
+        assertTrue(app.says("Ortak Kitap"))
+        app.press(KeyEvent.KEYCODE_F2)
+        assertEquals("two rows hold it: which one to edit is not for the key to choose", 1, app.edited.size)
+    }
+
+    /** Down and F2 before the next frame: the book is the one the arrow went to. */
+    @Test
+    fun quickKeysActOnTheRowHighlightedLast() {
+        app.open("defter", InputMode.Pointer)
+        compose.runOnUiThread {
+            for (code in listOf(KeyEvent.KEYCODE_DPAD_DOWN, KeyEvent.KEYCODE_DPAD_DOWN, KeyEvent.KEYCODE_F2)) {
+                compose.activity.dispatchKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, code))
+                compose.activity.dispatchKeyEvent(KeyEvent(KeyEvent.ACTION_UP, code))
+            }
+        }
+        app.settle()
+        assertEquals(listOf("ME Defter 03"), app.edited)
+    }
+
+    @Test
+    fun delStaysTheFieldsOwnKey() {
+        app.open("defter", InputMode.Pointer)
+        app.press(KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_FORWARD_DEL)
+        assertFalse(app.says("silinsin mi"))
+        app.press(KeyEvent.KEYCODE_TAB, KeyEvent.KEYCODE_FORWARD_DEL)
+        assertFalse(app.says("silinsin mi"))
+    }
+
+    @Test
+    fun typingWorksAfterAQuestionWasClosed() {
+        app.open("defter 03", InputMode.Pointer)
+        mouse("Defter 03")
+        button("Sil").performMouseInput { click() }
+        app.settle()
+        compose.onNodeWithText("Vazgeç").performClick()
+        app.settle()
+        assertEquals("field", app.focus())
+        app.press(KeyEvent.KEYCODE_X)
+        assertEquals("defter 03x", app.query())
+    }
+
     // ---- D-7: leaving and coming back
+
+    @Test
+    fun theOpenedResultIsStillOpenOnReturn() {
+        app.open("defter", InputMode.Pointer)
+        mouse("Defter 05")
+        app.leaveAndReturn()
+        assertEquals("defter", app.query())
+        assertTrue(app.isOpen())
+        assertTrue("the same book", app.says("2015"))
+        // the keys go on from it, and typing goes on at the end of the search
+        assertEquals("field", app.focus())
+        app.press(KeyEvent.KEYCODE_F2)
+        assertEquals(listOf("ME Defter 05"), app.edited)
+        app.press(KeyEvent.KEYCODE_0)
+        assertEquals("defter0", app.query())
+        assertFalse("another search starts closed", app.isOpen())
+    }
 
     /** By the book, not by its place: the rows above it can change while the form is open. */
     @Test

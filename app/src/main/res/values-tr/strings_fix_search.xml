@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- sonuçların altındaki tuş ipuçları (fare ve klavyeyle) -->
+    <string name="search_keys_edit">düzenle</string>
+    <string name="search_keys_buttons">düğmelere geç</string>
+</resources>

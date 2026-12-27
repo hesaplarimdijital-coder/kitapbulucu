@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- the key hints under the results (with a mouse and a keyboard) -->
+    <string name="search_keys_edit">edit</string>
+    <string name="search_keys_buttons">go to the buttons</string>
+</resources>
