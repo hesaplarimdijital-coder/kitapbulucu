@@ -79,7 +79,6 @@ class ReviewDeltaTest {
     // ------------------------------------------------------------------ the list's sheet
 
     /** A device updated from a version that remembered no sheet: its cached copy is the file as it is. Only then a sheet is put in front. */
-    @Ignore("D-1")
     @Test
     fun aSheetPutFirstAfterTheUpdateIsNotTakenForTheList() {
         started(sheet("Babam", alfa, beta))
@@ -94,7 +93,6 @@ class ReviewDeltaTest {
     }
 
     /** The same, but the sheet was put there while the app was closed for the update. */
-    @Ignore("D-1")
     @Test
     fun aSheetPutFirstDuringTheUpdateIsNotTakenForTheList() {
         started(sheet("Babam", alfa, beta))

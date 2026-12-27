@@ -584,6 +584,8 @@ class LibraryStore(
                 is Parsed.Ok -> {
                     hashes[owner] = entry.meta.hash
                     setPreview(owner, parsed.preview)
+                    // an older version noted no sheet, and a read that finds the same bytes would not either
+                    if (links.sheetName(owner) == null) followSheet(owner, parsed)
                     setBase(owner, parsed.table, parsed.wishes.table)
                     update(
                         LibraryState(
