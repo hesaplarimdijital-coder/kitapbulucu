@@ -388,6 +388,7 @@ class LibraryStore(
         baseTables.remove(owner)
         baseWishes.remove(owner)
         update(LibraryState(owner, LoadStatus.LOADING, displayName = displayName, pendingChanges = pending.forOwner(owner).size))
+        Owner.entries.filter { it != owner }.forEach(::refreshShown) // see [shownChanges]
         refresh()
         return true
     }
@@ -411,6 +412,7 @@ class LibraryStore(
         baseTables.remove(owner)
         baseWishes.remove(owner)
         update(LibraryState.notLinked(owner).copy(pendingChanges = pending.forOwner(owner).size))
+        Owner.entries.filter { it != owner }.forEach(::refreshShown)
         scope.launch { rebuildIndex() }
     }
 
@@ -1185,11 +1187,21 @@ class LibraryStore(
     private fun hadRows(owner: Owner): Boolean = listOf(baseTables[owner], baseWishes[owner]).any { it != null && it.books.isNotEmpty() }
 
     /** The file's table with the pending changes applied: what the screens show. */
-    private fun shown(owner: Owner): BookTable? = ChangeApplier.preview(baseTables[owner], pending.forOwner(owner).filter { it.list == BookList.LIBRARY })
+    private fun shown(owner: Owner): BookTable? = ChangeApplier.preview(baseTables[owner], shownChanges(owner, BookList.LIBRARY))
 
     /** The same for the to-buy list. */
     private fun shownWishes(owner: Owner): BookTable? =
-        ChangeApplier.preview(baseWishes[owner], pending.forOwner(owner).filter { it.list == BookList.WISHES }, BookList.WISHES)
+        ChangeApplier.preview(baseWishes[owner], shownChanges(owner, BookList.WISHES), BookList.WISHES)
+
+    /**
+     * The pending changes to show. One that waits for a list without a file is left out: a book moved there
+     * would be on no screen at all, "not there" to the search, while it stands in its old file.
+     */
+    private fun shownChanges(owner: Owner, list: BookList): List<Change> {
+        val all = pending.all()
+        val unreachable = all.filter { links.link(it.owner) == null }.mapTo(HashSet()) { it.id }
+        return all.filter { it.owner == owner && it.list == list && it.waitFor !in unreachable }
+    }
 
     private fun refreshShown(owner: Owner) {
         val current = state(owner)

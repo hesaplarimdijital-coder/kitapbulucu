@@ -207,6 +207,20 @@ class StoreSafetyTest {
     }
 
     @Test
+    fun aBookMovedToAListWithoutAFileStaysInSight() {
+        val store = started(me = workbook(beta, sheet = "Benim"))
+        store.submitAll(moved(Owner.ME, beta, Owner.DAD), "taşı")
+        assertEquals(listOf(beta), store.state(Owner.ME).table!!.books)
+        assertEquals(1, store.index.value!!.search("beta").size)
+        assertEquals(listOf(beta), fileBooks(meUri))
+        docs.bytes[dadUri] = workbook(alfa)
+        store.relink(Owner.DAD, dadUri, null) // now it can go
+        assertEquals(listOf(alfa, beta), store.state(Owner.DAD).table!!.books)
+        assertEquals(emptyList<Book>(), store.state(Owner.ME).table!!.books)
+        assertEquals(emptyList<Book>(), fileBooks(meUri))
+    }
+
+    @Test
     fun aFileChosenDuringAReadIsNotForgotten() {
         val right = Uri.parse("content://test/Dogru.xlsx")
         docs.bytes[right] = workbook(beta)
