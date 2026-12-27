@@ -4,6 +4,7 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.hesaplarimdijital.kitapbulucu.model.Book
 import com.hesaplarimdijital.kitapbulucu.model.BookTable
 import com.hesaplarimdijital.kitapbulucu.model.Owner
+import com.hesaplarimdijital.kitapbulucu.model.Wishes
 import org.junit.Assert.assertEquals
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -31,8 +32,13 @@ class SampleOutputsTest {
             listOf("Dil"),
         )
         File(dir, Owner.DAD.fileName).writeBytes(XlsxWriter.write(listOf(dad.toSheetSpec(Owner.DAD.label))))
-        File(dir, Owner.ME.fileName).writeBytes(XlsxWriter.write(listOf(me.toSheetSpec(Owner.ME.label))))
+        val wishes = BookTable(listOf(Book("Deniz Feneri", "Ferit Ağaoğlu", publisher = "Kuyu & Kalem", note = "3-4 sahafa sor"), Book("Kar Tanesi")))
+        File(dir, Owner.ME.fileName).writeBytes(XlsxWriter.write(listOf(me.toSheetSpec(Owner.ME.label), Wishes.toSheetSpec(wishes, Wishes.SHEET_NAME)!!)))
         File(dir, "Ortak.xlsx").writeBytes(XlsxWriter.write(listOf(dad.toSheetSpec(Owner.DAD.exportSheet), me.toSheetSpec(Owner.ME.exportSheet))))
+
+        val mine = XlsxReader.read(File(dir, Owner.ME.fileName).inputStream())
+        assertEquals(listOf("Benim", "Alınacaklar"), mine.sheets.map { it.name })
+        assertEquals(wishes.books, Wishes.parse(mine.sheets[1]).table.books)
 
         val readBack = XlsxReader.read(File(dir, "Ortak.xlsx").inputStream())
         assertEquals(listOf("MKE", "Barış"), readBack.sheets.map { it.name })

@@ -158,4 +158,16 @@ class TitleCaseTest {
             assertEquals(once, fix(once))
         }
     }
+
+    @Test
+    fun aForeignNameAfterAnApostropheStartsWithACapital() {
+        assertEquals("Flannery O'Connor", fix("FLANNERY O'CONNOR"))
+        assertEquals("Jeanne D'Arc", fix("JEANNE D'ARC"))
+        assertEquals("L'Étranger", fix("L’ÉTRANGER").replace('’', '\''))
+        // Turkish suffixes stay lower case
+        assertEquals("O'nun Şarkısı", fix("O'NUN ŞARKISI"))
+        assertEquals("Ne O'ndan Ne O'na", fix("NE O'NDAN NE O'NA"))
+        assertEquals("N'olur Gitme", fix("N'OLUR GİTME"))
+        assertEquals("L'nin Defteri", fix("L'NİN DEFTERİ"))
+    }
 }

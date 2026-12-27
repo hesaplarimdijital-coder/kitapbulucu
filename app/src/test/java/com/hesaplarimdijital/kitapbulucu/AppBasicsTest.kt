@@ -19,7 +19,7 @@ class AppBasicsTest {
     fun commonShortcutsAreRegistered() {
         for (id in listOf(
             CommonShortcuts.SEARCH, CommonShortcuts.SETTINGS, CommonShortcuts.SHORTCUT_LIST,
-            AppShortcuts.ADD, AppShortcuts.OPEN, AppShortcuts.MERGE, AppShortcuts.UNDO, AppShortcuts.REFRESH,
+            AppShortcuts.ADD, AppShortcuts.ADD_WISH, AppShortcuts.OPEN, AppShortcuts.MERGE, AppShortcuts.UNDO, AppShortcuts.REFRESH,
         )) {
             assertNotNull(id, AppShortcuts.registry.getOrNull(id))
         }

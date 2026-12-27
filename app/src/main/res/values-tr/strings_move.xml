@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Birden çok adedi olan kitabı öteki listeye taşıma: biri ya da hepsi -->
+    <string name="move_copies_text">%1$s bu kitaptan %2$d adet var. Taşıdığınız %3$s geçer; önce yeni dosyaya yazılır, hiçbiri kaybolmaz.</string>
+    <string name="move_one_copy">Birini taşı (%1$d kalır)</string>
+    <string name="move_all">Hepsini taşı (%1$d)</string>
+    <string name="move_unshelved">Yeni listede rafı boş gelir; sonra rafa koyabilirsiniz.</string>
+    <string name="move_joins">Bu kitap %1$s zaten var: oradaki adet artar, rafı değişmez.</string>
+    <string name="move_leaves_column">Yeni listede %1$s sütunu yok; oradaki bilgi taşınmaz.</string>
+    <string name="move_leaves_columns">Yeni listede %1$s sütunları yok; oradaki bilgiler taşınmaz.</string>
+    <string name="move_all_leaves_column">Yeni listede %1$s sütunu yok; hepsini taşırsanız oradaki bilgi taşınmaz.</string>
+    <string name="move_all_leaves_columns">Yeni listede %1$s sütunları yok; hepsini taşırsanız oradaki bilgiler taşınmaz.</string>
+    <string name="move_unnamed_column">başlıksız</string>
+    <string name="undo_moved_one">“%1$s” kitabından 1 adet taşındı</string>
+    <string name="undo_moved_some">“%1$s” kitabından %2$d adet taşındı</string>
+    <string name="move_nothing_title">Bu satır taşınamaz</string>
+    <string name="move_nothing_text">Satırda kitap bilgisi yok; öteki listeye hiçbir şey eklenmezdi. Satır yerinde duruyor.</string>
+</resources>

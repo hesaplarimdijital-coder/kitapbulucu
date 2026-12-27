@@ -1,5 +1,6 @@
 package com.hesaplarimdijital.kitapbulucu.ui.setup
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
@@ -27,6 +28,8 @@ import com.hesaplarimdijital.kitapbulucu.ui.BottomPrimaryButton
 import com.hesaplarimdijital.kitapbulucu.ui.FilePicker
 import com.hesaplarimdijital.kitapbulucu.ui.PhoneHeader
 import desktopkit.components.DeskButton
+import desktopkit.components.DeskIconButton
+import desktopkit.components.DeskIcons
 import desktopkit.components.SegmentedChoice
 import desktopkit.screens.PageHeader
 import desktopkit.settings.SettingsSection
@@ -36,7 +39,8 @@ import desktopkit.shell.WidthClass
 
 /**
  * First start: whose device this is, then the two files (chosen or created). [onDone] once this
- * device's own list reads; the other list may follow later from Settings.
+ * device's own list reads; the other list may follow later from Settings. Opened again from
+ * Settings it can also be left at any time: Back or the close button calls [onDone].
  */
 @Composable
 fun SetupScreen(
@@ -54,9 +58,18 @@ fun SetupScreen(
     val me = settings.me
     val phone = currentWidthClass() == WidthClass.Compact
     val ownReady = me != null && states.getValue(me).status == LoadStatus.READY
+    // on first start there is nothing to go back to, and Back keeps the system's behaviour
+    val close = if (settings.setupWasDone && !settings.setupDone) onDone else null
+    BackHandler(enabled = close != null) { close?.invoke() }
     val order = if (me == Owner.ME) listOf(Owner.ME, Owner.DAD) else listOf(Owner.DAD, Owner.ME)
     val body: @Composable () -> Unit = {
-        if (phone) PhoneHeader(stringResource(R.string.setup_title)) else PageHeader(stringResource(R.string.setup_title))
+        if (phone) {
+            PhoneHeader(stringResource(R.string.setup_title), onClose = close)
+        } else {
+            PageHeader(stringResource(R.string.setup_title)) {
+                if (close != null) DeskIconButton(DeskIcons.Close, stringResource(R.string.phone_screens_close), close)
+            }
+        }
         Text(
             stringResource(R.string.setup_intro),
             style = type.body,

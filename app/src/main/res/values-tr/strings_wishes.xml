@@ -1,0 +1,58 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Alınacaklar: alınacak kitaplar listesi, formu ve "Aldım" -->
+<resources>
+    <string name="nav_wishes">Alınacaklar</string>
+    <string name="placeholder_wishes_title">Alınacak kitaplar burada listelenecek</string>
+    <string name="placeholder_wishes_text">Almak istediğiniz kitaplar, iki kütüphanede olup olmadıklarıyla birlikte.</string>
+
+    <string name="wishes_add">Alınacak ekle</string>
+    <string name="shortcut_wish">Alınacak ekle</string>
+    <string name="wishes_count">alınacak %1$d kitap</string>
+    <string name="wishes_empty_title">Alınacak kitap yok</string>
+    <string name="wishes_empty_text">Almak istediğiniz kitapları buraya yazın. Kitapçıda bu listeye bakar, aldığınız kitabı “Aldım” ile kütüphanenize geçirirsiniz.</string>
+    <string name="wishes_hint">“Aldım” ve öteki işlemler için satıra sağ tıklayın (ya da basılı tutun). Enter ya da F2 düzenler, Del seçili satırı siler.</string>
+    <string name="wishes_column_owned">Kütüphanede</string>
+
+    <!-- bir kütüphanede zaten olan kitap -->
+    <string name="owned_dad">MKE\'de var</string>
+    <string name="owned_me">Barış\'ta var</string>
+    <string name="owned_no_shelf">rafsız</string>
+    <string name="wish_owned_dad">Bu kitap MKE\'nin kütüphanesinde var (%1$s).</string>
+    <string name="wish_owned_me">Bu kitap Barış\'ın kütüphanesinde var (%1$s).</string>
+    <string name="wish_owned_shelf">Raf %1$s</string>
+    <string name="wish_owned_no_shelf">raf yazılmamış</string>
+
+    <!-- form -->
+    <string name="wish_add_title">Alınacak ekle</string>
+    <string name="wish_edit_title">Alınacak kitabı düzenle</string>
+    <string name="wish_listed_dad">Bu kitap MKE\'nin alınacaklar listesinde zaten var.</string>
+    <string name="wish_listed_me">Bu kitap Barış\'ın alınacaklar listesinde zaten var.</string>
+    <string name="wish_similar">Bu listede aynı adda bir kitap var: %1$s. Aynı kitapsa yeniden eklemeyin.</string>
+    <string name="wish_similar_no_author">%1$s (yazarı yazılmamış)</string>
+    <string name="wish_other_list_dad">MKE\'nin alınacaklar listesi değişecek; o liste öteki kişinin. Kaydedilsin mi?</string>
+    <string name="wish_other_list_me">Barış\'ın alınacaklar listesi değişecek; o liste öteki kişinin. Kaydedilsin mi?</string>
+    <string name="wish_confirm">Evet, kaydet</string>
+    <string name="wish_refused">Kaydedilemedi: alınacaklar listesi şu an değiştirilemiyor.</string>
+
+    <!-- Aldım -->
+    <string name="wish_bought">Aldım</string>
+    <string name="wish_bought_menu">Aldım…</string>
+    <string name="wish_bought_note">Kaydedince kitap kütüphaneye eklenir ve alınacaklardan çıkar.</string>
+
+    <!-- silme -->
+    <string name="wish_delete_title">“%1$s” alınacaklardan çıkarılsın mı?</string>
+
+    <!-- geri al çubuğu -->
+    <string name="undo_wish_added">“%1$s” alınacaklara eklendi</string>
+    <string name="undo_wish_moved">“%1$s” öteki alınacaklar listesine taşındı</string>
+    <string name="undo_wish_bought">“%1$s” alındı</string>
+    <string name="undo_wish_deleted">“%1$s” alınacaklardan çıkarıldı</string>
+
+    <!-- liste değiştirilemiyorsa -->
+    <string name="wishes_blocked_title">Bu liste şu an değiştirilemiyor</string>
+    <string name="wishes_blocked_sheet">%1$s dosyasındaki “Alınacaklar” sayfası uygulamanın yazabileceği düzende değil. Excel\'de bu adda yalnızca bir sayfa olsun ve ilk satırında Kitap Adı, Yazar, Yayınevi, Not yazsın; sonra dosyayı kaydedin.</string>
+    <string name="wishes_blocked_csv">%1$s bir .xlsx dosyası değil; alınacaklar listesi yalnızca .xlsx dosyasında tutulabilir. Dosyayı Excel\'de .xlsx olarak kaydedip Ayarlar\'dan o dosyayı seçin.</string>
+
+    <!-- arama: hiçbir şey bulunamadı -->
+    <string name="search_add_wish">Alınacaklara ekle</string>
+</resources>

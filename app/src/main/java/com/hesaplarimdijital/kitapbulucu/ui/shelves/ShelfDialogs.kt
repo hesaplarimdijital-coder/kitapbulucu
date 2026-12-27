@@ -48,6 +48,7 @@ import androidx.compose.ui.input.key.type
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -90,7 +91,9 @@ fun ShelfFormDialog(
 ) {
     val colors = DeskTheme.colors
     val dimens = DeskTheme.dimens
-    var code by remember { mutableStateOf(initialCode.take(MAX_CODE)) }
+    // a code from the Excel file or the add form can be longer than the limit: it is never cut here
+    val maxCode = maxOf(MAX_CODE, initialCode.length)
+    var code by remember { mutableStateOf(initialCode) }
     var note by remember { mutableStateOf(initialNote.take(MAX_NOTE)) }
     var problem by remember { mutableStateOf<Shelves.NameProblem?>(null) }
     val focus = remember { FocusRequester() }
@@ -120,12 +123,12 @@ fun ShelfFormDialog(
             ) {
                 if (text != null) Text(text, style = DeskTheme.type.body, color = colors.textSecondary)
                 FormField(
-                    stringResource(R.string.shelves_code), code, { code = it.take(MAX_CODE); problem = null },
+                    stringResource(R.string.shelves_code), code, { code = limitCode(code, it, maxCode); problem = null },
                     modifier = Modifier.fillMaxWidth(), focusRequester = focus,
                     capitalization = KeyboardCapitalization.Characters, monospace = true, error = problem != null, onEnter = saveAndClose,
                 )
                 NameProblemText(problem, code)
-                FormField(stringResource(R.string.shelves_note), note, { note = it.take(MAX_NOTE) }, modifier = Modifier.fillMaxWidth(), onEnter = saveAndClose)
+                FormField(stringResource(R.string.shelves_note), note, { note = it.take(MAX_NOTE) }, modifier = Modifier.fillMaxWidth(), imeAction = ImeAction.Done, onEnter = saveAndClose)
                 DeskButton(stringResource(R.string.shelves_save), saveAndClose, modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp), icon = DeskIcons.Check, primary = true)
             }
             // here, not beside the sheet: the sheet's content is composed where the sheet is drawn,
@@ -146,15 +149,26 @@ fun ShelfFormDialog(
         Column(verticalArrangement = Arrangement.spacedBy(dimens.gapM)) {
             if (text != null) Text(text, style = DeskTheme.type.body, color = colors.textSecondary)
             FormField(
-                stringResource(R.string.shelves_code), code, { code = it.take(MAX_CODE); problem = null },
+                stringResource(R.string.shelves_code), code, { code = limitCode(code, it, maxCode); problem = null },
                 modifier = Modifier.fillMaxWidth(), focusRequester = focus,
                 capitalization = KeyboardCapitalization.Characters, monospace = true, error = problem != null, onEnter = save,
             )
             NameProblemText(problem, code)
-            FormField(stringResource(R.string.shelves_note), note, { note = it.take(MAX_NOTE) }, modifier = Modifier.fillMaxWidth(), onEnter = save)
+            FormField(stringResource(R.string.shelves_note), note, { note = it.take(MAX_NOTE) }, modifier = Modifier.fillMaxWidth(), imeAction = ImeAction.Done, onEnter = save)
         }
+        // in here: beside the dialog the field does not exist yet, its content is composed in a window of its own
+        if (focusOnOpen) LaunchedEffect(Unit) { runCatching { focus.requestFocus() } }
     }
-    if (focusOnOpen) LaunchedEffect(Unit) { runCatching { focus.requestFocus() } }
+}
+
+/**
+ * What the code field holds after typing turns [current] into [next]: at most [max] characters.
+ * A full field takes nothing more, so typing inside a code never pushes its end off.
+ */
+private fun limitCode(current: String, next: String, max: Int): String = when {
+    next.length <= max -> next
+    current.length >= max -> current
+    else -> next.take(max)
 }
 
 @Composable
@@ -220,7 +234,7 @@ fun ShelfPickerDialog(
                         else -> false
                     }
                 },
-                focusRequester = focus, capitalization = KeyboardCapitalization.Characters, monospace = true,
+                focusRequester = focus, capitalization = KeyboardCapitalization.Characters, monospace = true, imeAction = ImeAction.Search,
                 onEnter = {
                     val chosen = shown.getOrNull(active)
                     when {
@@ -241,8 +255,9 @@ fun ShelfPickerDialog(
                 }
             }
         }
+        // in here, as in the shelf form above
+        LaunchedEffect(Unit) { runCatching { focus.requestFocus() } }
     }
-    LaunchedEffect(Unit) { runCatching { focus.requestFocus() } }
 }
 
 /**
@@ -281,7 +296,7 @@ private fun PhonePicker(
         FormField(
             stringResource(R.string.picker_filter), filter, onFilter,
             modifier = Modifier.fillMaxWidth().padding(horizontal = dimens.pagePadding, vertical = dimens.gapS),
-            capitalization = KeyboardCapitalization.Characters, monospace = true,
+            capitalization = KeyboardCapitalization.Characters, monospace = true, imeAction = ImeAction.Search,
             onEnter = {
                 val chosen = shown.firstOrNull()
                 when {

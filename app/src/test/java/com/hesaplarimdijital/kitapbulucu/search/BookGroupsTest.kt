@@ -29,4 +29,24 @@ class BookGroupsTest {
         assertEquals(2, BookGroups.group(index.search("kar")).size)
         assertEquals(emptyList<BookGroup>(), BookGroups.group(emptyList()))
     }
+
+    @Test
+    fun marksDoNotSplitABook() {
+        val index = SearchIndex.build(
+            mapOf(Owner.DAD to listOf(Book("İstanbul'un Kedileri", "A.Hamdi Pamir"), Book("?"), Book("!")), Owner.ME to listOf(Book("İstanbul’un Kedileri", "A. Hamdi Pamir"))),
+        )
+        assertEquals(2, BookGroups.group(index.search("istanbulun kedileri")).single().holdings.size)
+        assertEquals(false, BookGroups.key("?", "") == BookGroups.key("!", ""))
+    }
+
+    @Test
+    fun everyBookIsCountedWithAllItsOwnersWhenNothingIsCut() {
+        val books = (1..150).map { Book("Bir Kitap $it", "Yazar $it") }
+        val index = SearchIndex.build(mapOf(Owner.DAD to books, Owner.ME to books))
+        val groups = BookGroups.group(index.search("bir", limit = Int.MAX_VALUE))
+        assertEquals(150, groups.size)
+        assertEquals(true, groups.all { it.holdings.size == 2 })
+        val suggested = BookGroups.group(index.suggest("bir zxqwvy", count = Int.MAX_VALUE)).take(SearchIndex.SUGGESTION_COUNT)
+        assertEquals(listOf(2, 2, 2), suggested.map { it.holdings.size })
+    }
 }

@@ -2,6 +2,7 @@ package com.hesaplarimdijital.kitapbulucu.ui
 
 import android.content.res.Resources
 import com.hesaplarimdijital.kitapbulucu.R
+import com.hesaplarimdijital.kitapbulucu.model.Book
 import com.hesaplarimdijital.kitapbulucu.model.Owner
 import com.hesaplarimdijital.kitapbulucu.store.Change
 import com.hesaplarimdijital.kitapbulucu.store.ChangeApplier
@@ -25,6 +26,14 @@ object LibraryTexts {
     fun listName(resources: Resources, owner: Owner): String = when (owner) {
         Owner.DAD -> resources.getString(R.string.list_of_dad)
         Owner.ME -> resources.getString(R.string.list_of_me)
+    }
+
+    /** What "Kopyala" puts on the clipboard: "Kürk Mantolu Madonna — Sabahattin Ali — MKE · Raf C2". */
+    fun copyLine(resources: Resources, owner: Owner, book: Book): String {
+        val shelf = book.shelf.ifBlank { resources.getString(R.string.search_no_shelf) }
+        return listOf(book.title, book.author, ownerLabel(resources, owner) + " · " + resources.getString(R.string.search_shelf) + " " + shelf)
+            .filter { it.isNotBlank() }
+            .joinToString(" — ")
     }
 
     /** "MKE'nin listesi 3 dk önce güncellendi". */
@@ -59,6 +68,7 @@ object LibraryTexts {
             LoadFailure.NOT_A_SPREADSHEET -> R.string.failure_not_a_spreadsheet
             LoadFailure.DAMAGED -> R.string.failure_damaged
             LoadFailure.NO_HEADER -> R.string.failure_no_header
+            LoadFailure.SHEET_GONE -> R.string.failure_sheet_gone
         },
     )
 
@@ -86,9 +96,10 @@ object LibraryTexts {
             ChangeApplier.Outcome.EDITED_LOOSE_MATCH -> resources.getString(R.string.landed_loose_edit, title)
             ChangeApplier.Outcome.ADDED_INSTEAD_OF_EDIT -> resources.getString(R.string.landed_added_instead, title)
             ChangeApplier.Outcome.ALREADY_GONE -> resources.getString(R.string.landed_already_gone, title)
+            ChangeApplier.Outcome.REMOVED_SOME -> resources.getString(R.string.landed_removed_some, title)
             ChangeApplier.Outcome.APPLIED -> title
         }
     }
 
-    private fun dateText(at: Long): String = DateFormat.getDateInstance(DateFormat.MEDIUM, Locale("tr", "TR")).format(Date(at))
+    private fun dateText(at: Long): String = DateFormat.getDateInstance(DateFormat.MEDIUM, Locale.getDefault()).format(Date(at))
 }

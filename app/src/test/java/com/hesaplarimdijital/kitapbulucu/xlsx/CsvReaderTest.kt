@@ -72,6 +72,21 @@ class CsvReaderTest {
     }
 
     @Test
+    fun aQuoteInsideACellIsPartOfIt() {
+        val text = "Kitap Adı;Yazar\nAlfa 5\" plak;Bir\nBeta;\"İki; Üç\"\n"
+        assertEquals(';', CsvReader.sniffDelimiter(text))
+        assertEquals(listOf(listOf("Kitap Adı", "Yazar"), listOf("Alfa 5\" plak", "Bir"), listOf("Beta", "İki; Üç")), CsvReader.parse(text, ';'))
+        assertEquals(',', CsvReader.sniffDelimiter("a,b\n5\" plak,c\nd,e;f\n"))
+        assertEquals(listOf(listOf("a", "", "b")), CsvReader.parse("a;\"\";b", ';'))
+    }
+
+    @Test
+    fun readsTheOldMacLineEnd() {
+        assertEquals(listOf(listOf("Kitap Adı", "Yazar"), listOf("Alfa", "Bir"), listOf("Beta")), CsvReader.parse("Kitap Adı;Yazar\rAlfa;Bir\rBeta\r", ';'))
+        assertEquals(listOf(listOf("a", "x\ry")), CsvReader.parse("a;\"x\ry\"\r\n", ';')) // inside quotes it belongs to the cell
+    }
+
+    @Test
     fun parsesQuotesLineEndingsAndTrailingRows() {
         assertEquals(listOf(listOf("a", "b"), listOf("1", "2")), CsvReader.parse("a;b\r\n1;2\r\n", ';'))
         assertEquals(listOf(listOf("a", "b"), listOf("1", "2")), CsvReader.parse("a;b\n1;2", ';'))

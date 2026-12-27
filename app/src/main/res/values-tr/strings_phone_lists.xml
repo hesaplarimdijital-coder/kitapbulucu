@@ -1,7 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- Kütüphane ve Raflar ekranlarının telefon düzeni: üst çubuk, alt paneller, satırlar. -->
 <resources>
-    <string name="touchlist_close">Kapat</string>
     <string name="touchlist_done">Bitti</string>
     <string name="touchlist_sort">Sırala</string>
     <string name="touchlist_sort_title">Kitap adına göre</string>

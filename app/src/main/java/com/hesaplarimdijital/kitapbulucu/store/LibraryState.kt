@@ -20,6 +20,19 @@ enum class LoadFailure {
     NOT_FOUND, NO_PERMISSION, IO, TOO_LARGE, OLD_XLS, NOT_A_SPREADSHEET, DAMAGED,
     /** The sheet has no row with the known column headers. */
     NO_HEADER,
+    /** The sheet the user chose is not in the workbook any more; another one is not taken for it. */
+    SHEET_GONE,
+}
+
+/** Why an owner's to-buy list cannot be changed now; the store takes no wish changes while it is so. */
+enum class WishesBlocked {
+    /**
+     * The workbook has an "Alınacaklar" sheet the app cannot write back without losing something:
+     * its first filled row does not name the columns. The sheet is carried along unchanged.
+     */
+    UNREADABLE_SHEET,
+    /** The linked file is not an .xlsx workbook (a .csv list), so it cannot hold a second sheet. */
+    NOT_XLSX,
 }
 
 /** Everything a screen needs to know about one library. */
@@ -40,10 +53,17 @@ data class LibraryState(
     val problems: List<BookTable.Problem> = emptyList(),
     /** Names of the filled sheets, when the workbook has more than one. */
     val sheetNames: List<String> = emptyList(),
-    /** Changes shown in [table] but not yet written to the file. */
+    /** Changes shown in [table] and [wishes] but not yet written to the file. */
     val pendingChanges: Int = 0,
     /** Why the last write failed; the changes stay pending and are tried again. */
     val writeFailure: WriteFailure? = null,
+    /**
+     * The to-buy list (ARCHITECTURE 4), from the same read as [table] and with the pending changes
+     * applied; null until anything was read, empty when the file has no such sheet.
+     */
+    val wishes: BookTable? = null,
+    /** Why wishes cannot be added, edited or removed now; null when they can. */
+    val wishesBlocked: WishesBlocked? = null,
 ) {
     val isLinked: Boolean get() = status != LoadStatus.NOT_LINKED
     val bookCount: Int get() = table?.books?.size ?: 0
@@ -73,6 +93,9 @@ enum class WriteFailure {
 sealed class StoreNotice {
     /** Before the first write ever: Excel's colours and formats are not kept. */
     object FirstWrite : StoreNotice()
+
+    /** Changes that waited to be written could not be read back at the start; the user has to look at what is missing. */
+    object PendingUnreadable : StoreNotice()
 
     /** The workbook has other filled sheets; they were carried along as plain text. */
     data class OtherSheetsKept(val owner: Owner, val names: List<String>) : StoreNotice()

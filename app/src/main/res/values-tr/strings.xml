@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="nav_section_library">Kitaplık</string>
+    <string name="nav_section_library">Kitaplar</string>
     <string name="nav_search">Ara</string>
     <string name="nav_library">Kütüphane</string>
     <string name="nav_shelves">Raflar</string>
@@ -41,7 +41,7 @@
     <string name="action_choose_other_file">Başka dosya seç</string>
     <string name="action_retry">Yeniden dene</string>
     <string name="stray_files_title">Listelerin yanında fazladan dosyalar var</string>
-    <string name="stray_files_text">Bu dosyalar yok sayılıyor: %1$s. \"~$\" ile başlayan dosya listenin Excel\'de açık olduğunu, çakışan kopya ise iki cihazın aynı anda yazdığını gösterir; Drive\'da kontrol edin.</string>
+    <string name="stray_files_text">Bu dosyalar kullanılmıyor: %1$s. Adı “~$” ile başlayan dosya, listenin Excel\'de açık olduğunu; fazladan bir kopya ise iki cihazın aynı anda kaydettiğini gösterir. Drive\'dan kontrol edin.</string>
     <string name="action_understood">Anladım</string>
     <string name="shortcut_refresh">Listeleri yeniden oku</string>
 
@@ -49,27 +49,27 @@
     <string name="setup_title">Kurulum</string>
     <string name="setup_intro">İki kütüphanenin listesi Google Drive\'daki iki Excel dosyasında durur. Dosyaları bir kez gösterin; uygulama sonra hep onları okur.</string>
     <string name="setup_who_title">Bu cihaz kimin?</string>
-    <string name="setup_who_text">Değişiklikler bu kişinin dosyasına yazılır; iki liste de okunur.</string>
+    <string name="setup_who_text">İki liste de okunur. Öteki kişinin listesini değiştirmeden önce uygulama size sorar.</string>
     <string name="setup_who_dad">MKE</string>
     <string name="setup_who_me">Barış</string>
     <string name="setup_own_list">Bu cihaz bu listeye yazar</string>
-    <string name="setup_other_list">Bu liste yalnızca okunur</string>
+    <string name="setup_other_list">Öteki kişinin listesi; değiştirmeden önce size sorulur</string>
     <string name="setup_pick">Dosya seç</string>
     <string name="setup_create">Yeni dosya oluştur</string>
     <string name="setup_change">Başka dosya seç</string>
     <string name="setup_create_failed">Dosya oluşturulamadı. Başka bir yer seçip tekrar deneyin.</string>
     <string name="setup_file_name">Dosya: %1$s</string>
     <string name="setup_sheet">Sayfa</string>
-    <string name="setup_problems">%1$d satırda adet sayı değil; 1 sayıldı.</string>
-    <string name="setup_map_columns">Sütunları eşle</string>
+    <string name="setup_problems">%1$d satırda “Adet” sayı olarak yazılmamış; 1 kabul edildi.</string>
+    <string name="setup_map_columns">Sütunları seç</string>
     <string name="setup_done">Bitir</string>
     <string name="setup_need_who">Önce bu cihazın kimin olduğunu seçin.</string>
     <string name="setup_need_own">Önce bu cihazın listesini seçin.</string>
     <string name="setup_later">Öteki listeyi sonra Ayarlar\'dan da ekleyebilirsiniz.</string>
 
     <!-- sütun eşleme (S-13) -->
-    <string name="mapping_title">Sütunları eşle</string>
-    <string name="mapping_intro">%1$s dosyasındaki sütun başlıkları tanınmadı. Her sütunda ne yazdığını seçin; bu eşleme saklanır ve bir daha sorulmaz.</string>
+    <string name="mapping_title">Sütunları seç</string>
+    <string name="mapping_intro">%1$s dosyasındaki sütun başlıkları tanınmadı. Her sütunda ne yazdığını seçin; bu seçim saklanır ve bir daha sorulmaz.</string>
     <string name="mapping_columns">Sütunlar</string>
     <string name="mapping_header_row">Başlık satırı</string>
     <string name="mapping_no_header">Başlık yok, kitaplar 1. satırdan başlıyor</string>
@@ -84,7 +84,7 @@
     <string name="mapping_waiting">Dosya okunuyor…</string>
 
     <!-- ayarlar (S-13) -->
-    <string name="settings_library">Kitaplık</string>
+    <string name="settings_library">Listeler</string>
     <string name="settings_folder">Klasör (isteğe bağlı)</string>
     <string name="settings_folder_text">Seçilirse çakışan kopyalar ve Excel\'de açık kalmış dosyalar fark edilir.</string>
     <string name="settings_folder_none">Seçilmedi</string>
@@ -98,7 +98,7 @@
     <string name="search_found">%1$d kitap bulundu</string>
     <string name="search_found_one">1 kitap bulundu</string>
     <string name="search_shelf">Raf</string>
-    <string name="search_no_shelf">Raf yazılmamış</string>
+    <string name="search_no_shelf">Rafı yazılmamış</string>
     <string name="search_signed">İmzalı</string>
     <string name="search_empty_title">Hangi kitabı arıyorsunuz?</string>
     <string name="search_empty_text">Kitap adının ya da yazarın bir kısmını yazın. Sözcük sırası ve Türkçe harfler önemli değil.</string>
@@ -123,7 +123,7 @@
     <string name="write_failure_no_permission">Dosyaya yazma izni yok. Dosyayı yeniden seçin.</string>
     <string name="write_failure_cannot_write">Dosyaya yazılamadı. Drive\'da yer olduğunu kontrol edin.</string>
     <string name="write_failure_read_back">Yazılan dosya geri okununca aynı çıkmadı. Drive\'daki dosyayı kontrol edin; değişiklikler bekliyor.</string>
-    <string name="write_retry_note">Hiçbir şey kaybolmadı: uygulama öne gelince ve F5\'te yeniden dener.</string>
+    <string name="write_retry_note">Hiçbir şey kaybolmadı: uygulamaya her dönüşünüzde yeniden denenir.</string>
     <string name="notice_first_write_title">Dosya yeniden yazılacak</string>
     <string name="notice_first_write_text">Uygulama her değişiklikte Excel dosyasını baştan yazar. Excel\'de elle verilmiş renk, yazı biçimi ve formüller korunmaz; kitaplar ve bütün sütunlar korunur.</string>
     <string name="notice_other_sheets_title">%1$s dosyasında başka sayfalar var</string>
@@ -160,8 +160,8 @@
     <string name="list_to_me">Barış\'ın listesine</string>
     <string name="add_exists">Bu kitap zaten %1$s: %2$s.</string>
     <string name="add_exists_shelf">Raf %1$s</string>
-    <string name="add_exists_no_shelf">raf yazılmamış</string>
-    <string name="add_one_more">Bir kopya daha ekle</string>
+    <string name="add_exists_no_shelf">rafı yazılmamış</string>
+    <string name="add_one_more">Bir tane daha ekle</string>
     <string name="add_cancel">Vazgeç</string>
     <string name="add_other_confirm">Bu kitabı %1$s ekliyorsunuz; o liste öteki kişinin. Eklensin mi?</string>
     <string name="add_confirm">Evet, ekle</string>
@@ -179,8 +179,8 @@
     <string name="action_cancel">Vazgeç</string>
     <string name="delete_title">“%1$s” silinsin mi?</string>
     <string name="delete_text">Kitap %1$s silinir. Yedek alınır; Geri al ile geri gelir.</string>
-    <string name="delete_one_copy">Bir kopyayı sil (%1$d kalır)</string>
-    <string name="delete_all">%1$d kopyanın hepsini sil</string>
+    <string name="delete_one_copy">Birini sil (%1$d kalır)</string>
+    <string name="delete_all">Hepsini sil (%1$d)</string>
     <string name="delete_confirm">Sil</string>
     <string name="other_list_warning">Bu %1$s, yine de değiştirilsin mi?</string>
     <string name="move_title">“%1$s” taşınsın mı?</string>
@@ -189,7 +189,7 @@
     <string name="from_dad">MKE\'nin listesinden</string>
     <string name="from_me">Barış\'ın listesinden</string>
     <string name="undo_deleted">“%1$s” silindi</string>
-    <string name="undo_one_copy">“%1$s” kitabının bir kopyası silindi</string>
+    <string name="undo_one_copy">“%1$s” kitabından 1 adet silindi</string>
     <string name="undo_edited">“%1$s” değiştirildi</string>
     <string name="undo_moved">“%1$s” taşındı</string>
     <string name="undo_added">“%1$s” eklendi</string>
@@ -204,7 +204,6 @@
     <string name="library_add">Kitap ekle</string>
     <string name="library_empty">Bu liste boş.</string>
     <string name="library_not_linked">Bu liste için dosya seçilmedi. Ayarlar\'dan seçin.</string>
-    <string name="library_hint">Düzenlemek, silmek ve taşımak için satıra sağ tıklayın (ya da basılı tutun). F2 düzenler, Del seçili satırı siler.</string>
 
     <!-- raflar (S-21, S-22) -->
     <string name="shelves_unshelved">Rafı yazılmamış</string>
@@ -266,19 +265,19 @@
     <string name="import_mapping_intro">Bu dosyada sütun adları bulunamadı. Hangi sütunda ne olduğunu seçin; bu seçim yalnızca bu birleştirme için kullanılır.</string>
     <string name="import_from">%1$s → %2$s</string>
     <string name="import_file_section">Dosya</string>
-    <string name="import_map_columns">Sütunları eşle</string>
+    <string name="import_map_columns">Sütunları seç</string>
     <string name="import_other_file">Başka dosya seç</string>
     <string name="import_comparing">Karşılaştırılıyor…</string>
     <string name="import_nothing_new">Dosyadaki her kitap bu listede zaten var. Yapılacak bir şey yok.</string>
-    <string name="import_summary">%1$d yeni, %2$d değişen, %3$d dosyada olmayan kitap; %4$d soru.</string>
-    <string name="import_duplicates">Dosyada aynı kitabın %d tekrar eden satırı tek satır oldu.</string>
+    <string name="import_summary">Yeni: %1$d · Değişen: %2$d · Dosyada olmayan: %3$d · Soru: %4$d</string>
+    <string name="import_duplicates">Dosyada tekrar eden %d satır birleştirildi.</string>
     <string name="import_questions">Sorular (%d)</string>
     <string name="import_questions_text">Bunlar aynı kitap mı, karar sizin. Yanıtınız hatırlanır, bir dahaki sefere sorulmaz.</string>
     <string name="import_added">Yeni kitaplar (%d)</string>
     <string name="import_changed">Bilgisi değişen kitaplar (%d)</string>
     <string name="import_changed_text">Okun solunda listedeki, sağında dosyadaki değer. Dosyadaki boş bir alan listedekini silmez.</string>
     <string name="import_missing">Dosyada olmayanlar (%d)</string>
-    <string name="import_missing_text">Bunlar silinmez. Yalnızca işaretlediğiniz kitaplar silinir.</string>
+    <string name="import_missing_text">İşaretlemediğiniz kitaplar listede kalır; yalnızca işaretledikleriniz silinir.</string>
     <string name="import_select_all">Hepsini seç</string>
     <string name="import_select_none">Hiçbirini seçme</string>
     <string name="import_in_file">Dosyada: %s</string>
@@ -291,7 +290,7 @@
     <string name="import_other_title">Öteki listeye yazılsın mı?</string>
     <string name="import_other_text">%s sizin listeniz değil. Değişiklikler yine de oraya yazılsın mı?</string>
     <string name="import_result">%1$d kitap eklendi, %2$d kitap güncellendi, %3$d kitap silindi.</string>
-    <string name="import_done_text">Değişiklikler dosyaya yazılıyor; yazmadan önce dosyanın yedeği alınır. Bir yanlışlık varsa Ctrl+Z ile hepsini birden geri alabilirsiniz.</string>
+    <string name="import_done_text">Değişiklikler dosyaya yazılıyor; yazmadan önce dosyanın yedeği alınır. Bir yanlışlık varsa Ayarlar\'daki “Son işlemi geri al” ile hepsini birden geri alabilirsiniz.</string>
     <string name="import_close">Kapat</string>
     <string name="import_empty_value">(boş)</string>
     <string name="import_copies">%d adet</string>

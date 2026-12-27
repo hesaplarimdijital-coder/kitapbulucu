@@ -68,4 +68,12 @@ class ShelvesTest {
         assertNull(Shelves.checkName("C7", existing, renaming = "b3"))
         assertEquals("B 3", Shelves.clean("  B   3 "))
     }
+
+    @Test
+    fun spacesBetweenDigitsKeepShelvesApart() {
+        assertEquals("1 12", Shelves.key(" 1  12"))
+        assertEquals("11 2", Shelves.key("11 2"))
+        assertEquals("B3-4", Shelves.key("b 3 - 4"))
+        assertEquals(listOf("1 2", "1 12", "11 2"), Shelves.group(listOf(Book("a", shelf = "11 2"), Book("b", shelf = "1 12"), Book("c", shelf = "1 2"))).map { it.shelf })
+    }
 }

@@ -39,13 +39,15 @@ object CsvReader {
     fun sniffDelimiter(text: String): Char {
         val counts = HashMap<Char, Int>()
         var inQuotes = false
+        var cellIsBlank = true // see parse: a quote opens only at the start of a cell
         var lines = 0
         for (ch in text) {
             when {
-                ch == '"' -> inQuotes = !inQuotes
-                inQuotes -> Unit
-                ch == '\n' -> if (++lines >= 20) break
-                ch == ';' || ch == ',' || ch == '\t' -> counts[ch] = (counts[ch] ?: 0) + 1
+                ch == '"' -> if (inQuotes || cellIsBlank) inQuotes = !inQuotes
+                inQuotes -> cellIsBlank = false
+                ch == '\n' || ch == '\r' -> { cellIsBlank = true; if (ch == '\n' && ++lines >= 20) break }
+                ch == ';' || ch == ',' || ch == '\t' -> { cellIsBlank = true; counts[ch] = (counts[ch] ?: 0) + 1 }
+                !ch.isWhitespace() -> cellIsBlank = false
             }
         }
         val best = counts.entries.maxByOrNull { it.value } ?: return ';'
@@ -70,10 +72,10 @@ object CsvReader {
                 }
             } else {
                 when (ch) {
-                    '"' -> { inQuotes = true; pending = true }
+                    // a quote opens only at the start of a cell; 5" inside one is an inch mark, not the start of a text
+                    '"' -> { if (cell.isBlank()) inQuotes = true else cell.append(ch); pending = true }
                     delimiter -> { row.add(cell.toString()); cell.setLength(0); pending = true }
-                    '\r' -> Unit
-                    '\n' -> {
+                    '\n', '\r' -> if (ch == '\n' || text.getOrNull(i + 1) != '\n') { // CR LF, LF or the old Mac's CR
                         if (pending) row.add(cell.toString())
                         cell.setLength(0)
                         rows.add(row)

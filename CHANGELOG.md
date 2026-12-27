@@ -1,5 +1,18 @@
 # Değişiklikler
 
+## 1.5.0 — 27.12.2026
+
+- **Taşıma**: bir kitaptan birden fazla varsa "Taşı" yalnızca birini öteki listeye geçirir, kalanı yerinde durur ("Birini taşı" / "Hepsini taşı"). Taşınan kitap yeni listeye rafsız gelir; orada aynı kitap varsa adedi artar. Eski listedeki adet, kitap yeni dosyaya yazılmadan düşmez.
+- **Alınacaklar** (yeni sayfa): almak istediğiniz kitapların listesi. Kendi Excel dosyanızda "Alınacaklar" adlı ikinci sayfada durur; telefonda ve tablette aynı liste görünür. Kitap bir kütüphanede zaten varsa yanında kimde ve hangi rafta olduğu yazar. "Aldım" kitabı kütüphaneye geçirir. Ara'da bulunamayan kitap "Alınacaklara ekle" ile listeye yazılır (Ctrl+Shift+N).
+- **Kütüphane (DeX)**: tabloda oklar, Home/End, Shift ile aralık, Ctrl+A; Enter ve F2 düzenler, Del siler; birkaç kitap tek soruyla silinir, tek adımda geri alınır. Raf sütunu doğal sırada (A2, A10'dan önce), rafsızlar sonda; sıralayınca liste baştan görünür. Tablette satıra dokununca kitabın sayfası açılır.
+- **Ara**: Türkçe harfle yazılan arama, listede Türkçe harfsiz yazılmış kitabı da bulur ("suç ve ceza" → "SUC VE CEZA"); "1984" artık "1985"i getirmez; sonuç sayısı gerçek sayıdır. Açılan sonuçta "Rafa koy…" ve "Kopyala" var; klavyede Tab düğmelere geçer, F2 düzenler; uzun raf adı kitap adını ezmez.
+- **Raflar**: "Raftaki diğer kitaplar" her seferinde doğru rafı açar; rafa kitap eklerken bütün sonuçlar görünür, "hepsini koy" gerçekten hepsini koyar; raf satırında sağ tık menüsü; uzun raf adı kısalmaz.
+- **Formlar**: düzenlerken yazdıklarınız tema ya da pencere değişince geri dönmez; form kapanınca arama, liste, sıralama ve açık raf yerinde kalır; yarım kalan form sormadan kapanmaz; tablette ve DeX'te "Kapat" ve Esc formu kapatır; pencerelerde Enter asıl düğmeyi çalıştırır.
+- **Geri al**: metin yazarken Ctrl+Z yazıyı geri alır; "Geri al" bildirimi ekrandayken ve o arada bir şey yazmadıysanız Ctrl+Z, imleç arama kutusunda olsa da kitabı geri alır. Kitap değişikliği geri alınınca ne geri alındığı yazar; Ayarlar'da "Son işlemi geri al" satırı var. Yedekten geri yükledikten sonra eski "Geri al" listeyi bozmaz. Telefonda form açıkken bildirim "Kaydet" düğmesinin üstüne düşmez (oraya dokunmak önceki değişikliği geri alıyor, formu kaydetmiyordu); bildirim form kapanınca gösterilir.
+- **Excel birleştirme**: gelen dosya imza işaretini ve adedi silemez; dosyadaki satır sırası sonucu değiştirmez; "Birinci Kitap / İkinci Kitap" gibi benzer adlar sessizce üstüne yazılmaz, sorulur.
+- **Veri güvenliği**: başlıksız bir sütuna yazılmış notlar silinmez; yarım kalan bir yazmadan sonra liste boşalmaz, aynı değişiklik iki kez işlenmez; aynı kitap başka raftaysa ayrı satırda kalır; öteki kişinin eklediği adetler silinmez; aynı dosya iki liste için seçilemez; bozuk bir hücre uygulamayı kapatmaz. Excel'de listenin önüne başka bir sayfa konursa uygulama onu liste sanmaz; dışa aktarma ve "yeni liste" bir listenin kendi dosyasının üstüne yazamaz; aynı dosyayı iki kez birleştirmek adet eklemez; Adet'e "2 tane" yazılmışsa 2 okunur; içinde kitap bilgisi olmayan satır öteki listeye taşınmaz; arka arkaya kesilen yazmalar yedekleri doldurmaz.
+- **Metinler**: daha sade ve tutarlı ifadeler ("Sütunları seç", "Rafı yazılmamış", "adet"); telefonda geri tuşu sütun seçmeyi ve yeniden açılan kurulumu kapatır; Ayarlar'daki sonuç cümleleri ilgili satırın altında çıkar.
+
 ## 1.4.2 — 13.11.2026
 
 - **Telefon**: ekranın en altında, sistemin düğmelerinin altında listenin bir sonraki satırı ince bir çizgi olarak görünmüyor; alt çubuğun camı ekranın kenarına kadar uzanır (arayüz kiti düzeltildi).

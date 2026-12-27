@@ -8,6 +8,9 @@ import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Text
@@ -21,8 +24,13 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.unit.dp
 import com.hesaplarimdijital.kitapbulucu.R
 import com.hesaplarimdijital.kitapbulucu.model.Owner
 import com.hesaplarimdijital.kitapbulucu.store.Backups
@@ -41,29 +49,42 @@ import java.util.Locale
 
 /**
  * Settings for the files' contents (S-23 … S-25): merging another Excel file, exporting both
- * lists as one workbook, fixing titles and authors typed in capitals, changes still waiting to
+ * lists as one workbook, taking back the last change (the phone's only way once its toast has gone), fixing titles and authors typed in capitals, changes still waiting to
  * be written, and restoring a backup.
  */
 @Composable
-fun DataSection(store: LibraryStore, onMerge: () -> Unit) {
+fun DataSection(
+    store: LibraryStore,
+    onMerge: () -> Unit,
+    /** "Geri al"; the shell says what was taken back. */
+    onUndo: () -> Unit = { store.undo() },
+) {
     val states by store.states.collectAsState()
     val resources = LocalContext.current.resources
     val colors = DeskTheme.colors
-    var message by remember { mutableStateOf<String?>(null) }
+    // one result at a time, shown under the line of the action that produced it
+    var note by remember { mutableStateOf<ResultNote?>(null) }
     val export = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument(FilePicker.MIME_XLSX)) { uri ->
         if (uri != null) {
-            store.exportTo(uri) { ok -> message = resources.getString(if (ok) R.string.export_done else R.string.export_failed) }
+            store.exportTo(uri) { ok -> note = ResultNote(EXPORT_LINE, resources.getString(if (ok) R.string.export_done else R.string.export_failed)) }
         }
     }
 
+    val lastStep by store.undoLabel.collectAsState()
+
     SettingsSection(stringResource(R.string.settings_data)) {
+        SettingLine(stringResource(R.string.settings_undo_title), subtitle = lastStep ?: stringResource(R.string.settings_undo_none)) {
+            DeskButton(stringResource(R.string.action_undo), onUndo, icon = DeskIcons.Undo, enabled = lastStep != null)
+        }
         SettingLine(stringResource(R.string.settings_merge_title), subtitle = stringResource(R.string.settings_merge_text)) {
             DeskButton(stringResource(R.string.settings_merge), onMerge, icon = AppIcons.Import)
         }
         SettingLine(stringResource(R.string.settings_export_title), subtitle = stringResource(R.string.settings_export_text)) {
             DeskButton(stringResource(R.string.settings_export), { export.launch(resources.getString(R.string.export_file_name)) }, icon = AppIcons.Export)
         }
-        TitleCaseLine(store) { message = it }
+        note?.takeIf { it.line == EXPORT_LINE }?.let { ResultText(it.text) }
+        TitleCaseLine(store) { note = ResultNote(CASE_LINE, it) }
+        note?.takeIf { it.line == CASE_LINE }?.let { ResultText(it.text) }
 
         val waiting = Owner.entries.map { states.getValue(it) }.filter { it.pendingChanges > 0 }
         val pendingText = if (waiting.isEmpty()) {
@@ -77,13 +98,36 @@ fun DataSection(store: LibraryStore, onMerge: () -> Unit) {
 
         Text(stringResource(R.string.settings_backups), style = DeskTheme.type.bodyStrong, color = colors.text, modifier = Modifier.padding(top = DeskTheme.dimens.gapS))
         Text(stringResource(R.string.settings_backups_text), style = DeskTheme.type.labelSmall, color = colors.textTertiary)
-        for (owner in Owner.entries) BackupList(store, owner) { message = it }
-
-        val shown = message
-        if (shown != null) {
-            Text(shown, style = DeskTheme.type.body, color = colors.textSecondary, modifier = Modifier.padding(top = DeskTheme.dimens.gapS))
-        }
+        for (owner in Owner.entries) BackupList(store, owner, note?.takeIf { it.line == owner.name }) { note = it }
     }
+}
+
+/** What an action in this section answered: [line] names the action, [backup] the restored file. */
+private data class ResultNote(val line: String, val text: String, val backup: String? = null)
+
+private const val EXPORT_LINE = "export"
+private const val CASE_LINE = "case"
+
+/**
+ * A result sentence, scrolled into view when it appears: the tapped button may sit at the very
+ * bottom, and a restore adds a backup row above the restored one.
+ */
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun ResultText(text: String) {
+    val requester = remember { BringIntoViewRequester() }
+    var size by remember { mutableStateOf(IntSize.Zero) }
+    // room for the phone's bottom bar, which lies over the list
+    val below = with(LocalDensity.current) { 120.dp.toPx() }
+    LaunchedEffect(text, size) {
+        if (size != IntSize.Zero) requester.bringIntoView(Rect(0f, 0f, size.width.toFloat(), size.height + below))
+    }
+    Text(
+        text,
+        style = DeskTheme.type.body,
+        color = DeskTheme.colors.textSecondary,
+        modifier = Modifier.bringIntoViewRequester(requester).onSizeChanged { size = it }.padding(bottom = DeskTheme.dimens.gapS),
+    )
 }
 
 /**
@@ -150,9 +194,12 @@ internal fun titleCaseQuestion(resources: android.content.res.Resources, plan: T
 /** 6412 -> "6.412" in Turkish. */
 private fun count(n: Int): String = NumberFormat.getIntegerInstance(Locale.getDefault()).format(n)
 
-/** One list's backups, folded away until asked for; each can be put back after a question. */
+/**
+ * One list's backups, folded away until asked for; each can be put back after a question. [note]
+ * is the result of putting one back, shown under that backup's row.
+ */
 @Composable
-private fun BackupList(store: LibraryStore, owner: Owner, onMessage: (String) -> Unit) {
+private fun BackupList(store: LibraryStore, owner: Owner, note: ResultNote?, onResult: (ResultNote) -> Unit) {
     val resources = LocalContext.current.resources
     val states by store.states.collectAsState()
     var open by remember { mutableStateOf(false) }
@@ -171,6 +218,9 @@ private fun BackupList(store: LibraryStore, owner: Owner, onMessage: (String) ->
             )
         }
     }
+    // under the list's own line when the row is not on screen: folded away, or dropped as the eleventh
+    val rowShown = note != null && open && backups.any { it.file.name == note.backup }
+    if (note != null && !rowShown) ResultText(note.text)
     LaunchedEffect(open, backups) {
         if (open) {
             for (backup in backups) {
@@ -195,6 +245,7 @@ private fun BackupList(store: LibraryStore, owner: Owner, onMessage: (String) ->
                 SettingLine(backupDate(backup.at), subtitle = detail) {
                     DeskButton(stringResource(R.string.backup_restore), { asking = backup }, icon = DeskIcons.History)
                 }
+                if (rowShown && backup.file.name == note.backup) ResultText(note.text)
             }
         }
     }
@@ -205,7 +256,9 @@ private fun BackupList(store: LibraryStore, owner: Owner, onMessage: (String) ->
             text = stringResource(R.string.backup_confirm_text, listName, backupDate(chosen.at)),
             actions = listOf(
                 DialogAction(stringResource(R.string.backup_restore), primary = true) {
-                    store.restore(owner, chosen.file) { ok -> onMessage(resources.getString(if (ok) R.string.backup_done else R.string.backup_failed)) }
+                    store.restore(owner, chosen.file) { ok ->
+                        onResult(ResultNote(owner.name, resources.getString(if (ok) R.string.backup_done else R.string.backup_failed), chosen.file.name))
+                    }
                 },
                 DialogAction(stringResource(R.string.mapping_cancel)) {},
             ),

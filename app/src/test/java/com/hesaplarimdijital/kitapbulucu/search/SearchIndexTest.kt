@@ -94,7 +94,7 @@ class SearchIndexTest {
         val hits = index.search("kurk")
         assertEquals(listOf("Kurk Dergisi", "Kürk Mantolu Kedi"), hits.map { it.book.title })
         assertEquals(listOf(1, 2), hits.map { it.level })
-        assertEquals(listOf("Kürk Mantolu Kedi"), titles("kürk"))
+        assertEquals(listOf("Kürk Mantolu Kedi", "Kurk Dergisi"), titles("kürk")) // a title typed without Turkish letters is there too, last
         assertEquals(listOf("Çatıdaki Rasathane"), titles("catidaki"))
         assertEquals(listOf("Dağ Başındaki Sessizlik"), titles("dag basindaki"))
         assertEquals(2, index.search("sukru").single().level)
@@ -178,5 +178,46 @@ class SearchIndexTest {
         assertEquals(emptyList<String>(), titles(longQuery))
         assertEquals(emptyList<String>(), titles("a".repeat(500)))
         assertEquals(listOf("Kürk Mantolu Kedi"), titles("KÜRK, MANTOLU; KEDİ!!!"))
+    }
+
+    @Test
+    fun findsTitlesTypedWithoutTurkishLettersFromATurkishQuery() {
+        val local = SearchIndex.build(
+            mapOf(
+                Owner.DAD to listOf(Book("SUC VE CEZA", "DOSTOYEVSKI", "B3"), Book("Aşk ve Gurur Üzerine"), Book("Ask"), Book("Maske"), Book("Çağ")),
+                Owner.ME to listOf(Book("Suç ve Ceza", "Dostoyevski", "1")),
+            ),
+        )
+        fun found(query: String) = local.search(query).map { it.book.title }
+        assertEquals(listOf("Suç ve Ceza", "SUC VE CEZA"), found("suç ve ceza"))
+        assertEquals(listOf("SUC VE CEZA"), local.search("suç ve ceza", Owner.DAD).map { it.book.title })
+        assertEquals(1, BookGroups.group(local.search("suç ve ceza")).size)
+        assertEquals(listOf("Aşk ve Gurur Üzerine", "Ask"), found("aşk")) // below every real match, and "Maske" is none
+        assertEquals(listOf("Çağ"), found("çag")) // half Turkish
+        assertEquals(listOf("Çağ"), found("cağ"))
+        assertEquals(emptyList<String>(), found("ş")) // one letter is not flattened: it would bring every S
+    }
+
+    @Test
+    fun numbersAreNeverTypos() {
+        val local = SearchIndex.build(mapOf(Owner.DAD to listOf(Book("1985 Günlüğü"), Book("Almanak 2007"))))
+        assertEquals(emptyList<SearchHit>(), local.search("1984"))
+        assertEquals(emptyList<SearchHit>(), local.search("almanak 2006"))
+        assertEquals(listOf("Almanak 2007"), local.search("almanka 2007").map { it.book.title }) // the word may have one
+        assertEquals("Almanak 2007", local.suggest("almanak 2006").first().book.title)
+    }
+
+    @Test
+    fun marksDoNotCountInTheRanking() {
+        val local = SearchIndex.build(mapOf(Owner.DAD to listOf(Book("Ah Yaşamak"), Book("Ah, Yaşam"), Book("..."))))
+        assertEquals(listOf("Ah, Yaşam", "Ah Yaşamak"), local.search("ah yaşam").map { it.book.title })
+        assertEquals(1, local.search("ah yaşam!").first().layer)
+    }
+
+    @Test
+    fun findsForeignNamesFromPlainTyping() {
+        val local = SearchIndex.build(mapOf(Owner.DAD to listOf(Book("Yamuk Bakmak", "Slavoj Žižek"), Book("Ku\u0308rk Mantolu"))))
+        assertEquals(1, local.search("slavoj zizek").single().layer)
+        assertEquals("Ku\u0308rk Mantolu", local.search("kürk mantolu").single().book.title)
     }
 }

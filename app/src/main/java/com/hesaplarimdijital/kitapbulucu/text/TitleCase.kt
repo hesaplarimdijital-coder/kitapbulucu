@@ -10,6 +10,7 @@ package com.hesaplarimdijital.kitapbulucu.text
  *   between initials ("A.HAMDİ" -> "A.Hamdi", "1.CİLT" -> "1.Cilt").
  * - The suffix after an apostrophe stays lower case ("İSTANBUL'UN" -> "İstanbul'un"); an
  *   apostrophe with no letter before it opens a quote, and the next letter is a capital.
+ *   After O', D' and L' a foreign name starts instead ("JEANNE D'ARC" -> "Jeanne D'Arc").
  * - Roman numerals ("II", "XIX"), the short abbreviations in [ACRONYMS] and letter-digit
  *   tokens ("3B", "MP3") are kept as they are.
  * - As the Turkish spelling rules (TDK) write titles, the conjunctions and the question particle
@@ -64,7 +65,7 @@ object TitleCase {
             val word = text.substring(i, end)
             // the suffix after an apostrophe (İSTANBUL'UN, ABD'NİN, 1950'LER), possibly more than one
             var suffixEnd = end
-            while (suffixEnd + 1 < text.length && text[suffixEnd] in APOSTROPHES && text[suffixEnd + 1].isLetter()) {
+            while (!opensName(text, i, end) && suffixEnd + 1 < text.length && text[suffixEnd] in APOSTROPHES && text[suffixEnd + 1].isLetter()) {
                 suffixEnd++
                 while (suffixEnd < text.length && text[suffixEnd].isLetterOrDigit()) suffixEnd++
             }
@@ -76,6 +77,20 @@ object TitleCase {
         }
         return out.toString()
     }
+
+    /**
+     * "O'NEILL", "D'ARC", "L'ÉTRANGER": what follows the apostrophe is the name itself, not a Turkish
+     * suffix ("O'NUN"), and starts with a capital.
+     */
+    private fun opensName(text: String, start: Int, end: Int): Boolean {
+        if (end != start + 1 || text[start] !in "ODL" || end == text.length || text[end] !in APOSTROPHES) return false
+        val rest = text.substring(end + 1).takeWhile { it.isLetter() }
+        return rest.length >= 3 && rest !in LETTER_SUFFIXES
+    }
+
+    private val LETTER_SUFFIXES = setOf(
+        "NUN", "NDAN", "NDA", "NLA", "NUNLA", "NCA", "NLAR", "NLARI", "NLARIN", "NİN", "DEN", "DAN", "DAKİ", "DEKİ", "NDAKİ", "LER", "LAR", "YLE", "YLA",
+    )
 
     private fun capitalized(word: String): String = when {
         word.any(Char::isDigit) -> word

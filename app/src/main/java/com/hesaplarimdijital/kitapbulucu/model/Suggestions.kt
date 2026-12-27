@@ -115,7 +115,7 @@ class Suggestions private constructor(private val entries: List<Entry>) {
             // folded whole value -> spelling -> number of books
             val groups = HashMap<String, HashMap<String, Int>>()
             for (raw in values) {
-                val text = TurkishText.squeeze(raw)
+                val text = TurkishText.squeeze(Fold.composed(raw)) // one character per letter, as the highlights count them
                 val key = Fold.words(text, forQuery = true).joinToString(" ")
                 if (key.isEmpty()) continue
                 val spellings = groups.getOrPut(key) { HashMap() }

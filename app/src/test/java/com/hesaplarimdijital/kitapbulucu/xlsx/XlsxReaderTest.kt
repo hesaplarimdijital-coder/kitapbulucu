@@ -115,6 +115,13 @@ class XlsxReaderTest {
     }
 
     @Test
+    fun fractionsReadAsExcelShowsThem() {
+        val values = listOf("3.3999999999999999", "1.1000000000000001", "0.10000000000000001", "-2.2999999999999998", "9.7897507185329998E+12", "12.75")
+        val cells = values.mapIndexed { i, value -> TestWorkbooks.number(CellReferences.columnName(i) + "1", value) }.joinToString("")
+        assertEquals(listOf(listOf("3.4", "1.1", "0.1", "-2.3", "9789750718533", "12.75")), XlsxReader.read(TestWorkbooks.workbook(TestWorkbooks.row(1, cells)).inputStream()).sheets.single().rows)
+    }
+
+    @Test
     fun dateStyledNumbersBecomeTurkishText() {
         fun cell(value: String, format: String): String {
             val sheet = TestWorkbooks.workbook(TestWorkbooks.row(1, TestWorkbooks.number("A1", value, style = 1)), stylesXml = TestWorkbooks.styles(format))
@@ -131,6 +138,19 @@ class XlsxReaderTest {
     }
 
     @Test
+    fun aNumberTooLargeForADateStaysANumber() {
+        fun cell(value: String, date1904: Boolean = false): String {
+            val sheet = TestWorkbooks.workbook(TestWorkbooks.row(1, TestWorkbooks.number("A1", value, style = 1)), stylesXml = TestWorkbooks.styles("dd/mm/yyyy"), date1904 = date1904)
+            return XlsxReader.read(sheet.inputStream()).sheets.single().rows[0][0]
+        }
+        assertEquals("9789750718533", cell("9789750718533")) // an ISBN typed into a date-formatted cell
+        assertEquals("31 ARALIK 9999", cell("2958465"))
+        assertEquals("2958466", cell("2958466"))
+        assertEquals("31 ARALIK 9999", cell("2957003", date1904 = true))
+        assertEquals("2957004", cell("2957004", date1904 = true))
+    }
+
+    @Test
     fun sharedStringsAndGapsLineUp() {
         val sheet = TestWorkbooks.workbook(
             TestWorkbooks.row(2, TestWorkbooks.shared("B2", 1) + TestWorkbooks.shared("D2", 0)) +
@@ -144,10 +164,50 @@ class XlsxReaderTest {
     }
 
     @Test
+    fun excelsEscapedCharactersAreReadAsCharacters() {
+        val sheet = TestWorkbooks.workbook(
+            TestWorkbooks.row(1, TestWorkbooks.inline("A1", "Bir_x000D_\nİki") + TestWorkbooks.shared("B1", 0) + TestWorkbooks.inline("C1", "a_x0002_b") + TestWorkbooks.inline("D1", "_x005F_x000D_")),
+            sharedStrings = listOf("Üç_x000D_"),
+        )
+        assertEquals(listOf(listOf("Bir\r\nİki", "Üç\r", "ab", "_x000D_")), XlsxReader.read(sheet.inputStream()).sheets.single().rows)
+    }
+
+    @Test
     fun aCutOffWorkbookIsReportedAsDamaged() {
         assertReason(SpreadsheetException.Reason.DAMAGED) { read("bozuk.xlsx") }
         val whole = TestWorkbooks.fixture("ornek-libreoffice.xlsx")
         assertReason(SpreadsheetException.Reason.DAMAGED) { XlsxReader.read(whole.copyOf(whole.size / 3).inputStream()) }
+    }
+
+    @Test
+    fun noCutOfAWorkbookPassesForAShorterList() {
+        val written = XlsxWriter.write(listOf(SheetSpec("Babam", listOf("Kitap Adı", "Yazar"), (1..50).map { listOf("Kitap $it", "Yazar $it") })))
+        val shared = TestWorkbooks.workbook(TestWorkbooks.row(1, TestWorkbooks.shared("A1", 0)), sharedStrings = listOf("Kitap Adı"))
+        for (whole in listOf(written, shared)) {
+            for (cut in 4 until whole.size - 21) assertReason(SpreadsheetException.Reason.DAMAGED) { XlsxReader.read(whole.copyOf(cut).inputStream()) }
+            XlsxReader.read(whole.inputStream()) // and the whole file opens
+        }
+    }
+
+    @Test
+    fun aSheetWithoutItsPartIsReportedAsDamaged() {
+        val bytes = TestWorkbooks.edited(TestWorkbooks.workbook(TestWorkbooks.row(1, TestWorkbooks.inline("A1", "x")))) { name, xml -> if (name == "xl/worksheets/sheet1.xml") null else xml }
+        assertReason(SpreadsheetException.Reason.DAMAGED) { XlsxReader.read(bytes.inputStream()) }
+    }
+
+    @Test
+    fun aChartSheetDoesNotRepeatTheList() {
+        val bytes = TestWorkbooks.edited(TestWorkbooks.workbook(TestWorkbooks.row(1, TestWorkbooks.inline("A1", "x")))) { name, xml ->
+            when (name) {
+                "xl/workbook.xml" -> xml.replace("</sheets>", "<sheet name=\"Grafik\" sheetId=\"2\" r:id=\"rId2\"/></sheets>")
+                "xl/_rels/workbook.xml.rels" -> xml.replace("</Relationships>", "<Relationship Id=\"rId2\" Type=\"chartsheet\" Target=\"chartsheets/sheet1.xml\"/></Relationships>")
+                else -> xml
+            }
+        }
+        val sheets = XlsxReader.read(bytes.inputStream()).sheets
+        assertEquals(listOf("Deneme", "Grafik"), sheets.map { it.name })
+        assertEquals(listOf(listOf("x")), sheets[0].rows)
+        assertTrue(sheets[1].isEmpty)
     }
 
     @Test

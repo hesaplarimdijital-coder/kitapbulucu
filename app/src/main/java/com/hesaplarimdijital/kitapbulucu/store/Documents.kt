@@ -40,6 +40,9 @@ interface Documents {
 /** Real documents through the content resolver. */
 class SafDocuments(private val resolver: ContentResolver) : Documents {
 
+    // A provider runs in another app and may answer with any runtime exception (IllegalState, IllegalArgument...);
+    // it becomes an ordinary failure on the screen, not a crash at every start.
+
     override fun info(uri: Uri): DocumentInfo? = try {
         val columns = arrayOf(DocumentsContract.Document.COLUMN_DISPLAY_NAME, DocumentsContract.Document.COLUMN_LAST_MODIFIED, DocumentsContract.Document.COLUMN_SIZE)
         resolver.query(uri, columns, null, null, null)?.use { cursor ->
@@ -61,6 +64,8 @@ class SafDocuments(private val resolver: ContentResolver) : Documents {
             throw DocumentException(DocumentFailure.NOT_FOUND, "Document is gone", e)
         } catch (e: SecurityException) {
             throw DocumentException(DocumentFailure.NO_PERMISSION, "Permission to the document was lost", e)
+        } catch (e: RuntimeException) {
+            throw DocumentException(DocumentFailure.IO, "Document could not be opened", e)
         }
         try {
             stream.use { input ->
@@ -79,6 +84,8 @@ class SafDocuments(private val resolver: ContentResolver) : Documents {
         } catch (e: SecurityException) {
             throw DocumentException(DocumentFailure.NO_PERMISSION, "Permission to the document was lost", e)
         } catch (e: IOException) {
+            throw DocumentException(DocumentFailure.IO, "Document could not be read", e)
+        } catch (e: RuntimeException) {
             throw DocumentException(DocumentFailure.IO, "Document could not be read", e)
         }
     }
@@ -102,6 +109,8 @@ class SafDocuments(private val resolver: ContentResolver) : Documents {
             throw DocumentException(DocumentFailure.NO_PERMISSION, "No permission to write", e)
         } catch (e: IOException) {
             throw DocumentException(DocumentFailure.IO, "Document could not be written", e)
+        } catch (e: RuntimeException) {
+            throw DocumentException(DocumentFailure.IO, "Document could not be written", e)
         }
     }
 
@@ -110,11 +119,11 @@ class SafDocuments(private val resolver: ContentResolver) : Documents {
         return try {
             resolver.takePersistableUriPermission(uri, both)
             true
-        } catch (e: SecurityException) {
+        } catch (e: RuntimeException) {
             try {
                 resolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
                 true
-            } catch (inner: SecurityException) {
+            } catch (inner: RuntimeException) {
                 false
             }
         }

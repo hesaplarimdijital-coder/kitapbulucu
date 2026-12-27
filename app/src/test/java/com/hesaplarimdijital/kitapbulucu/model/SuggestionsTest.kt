@@ -152,4 +152,18 @@ class SuggestionsTest {
         assertTrue("one key took $askMs ms", askMs < 50)
         assertTrue(authors.suggest("yazar 7").size <= Suggestions.MAX)
     }
+
+    @Test
+    fun aCapitalTheKeyboardMadeDoesNotMakeTheQueryStrict() {
+        assertEquals(listOf("İş Bankası"), of("İş Bankası", "Can").suggest("İs"))
+    }
+
+    @Test
+    fun accentsAreFoundAndMarkedInPlace() {
+        val s = of("Slavoj Žižek", "Ku\u0308rs\u0327at")
+        assertEquals(listOf("Slavoj Žižek"), s.suggest("ziz"))
+        assertEquals(listOf(7..9), s.highlights("Slavoj Žižek", "ziz"))
+        assertEquals(listOf("Kürşat"), s.suggest("kür")) // stored with separate accents, offered with whole letters
+        assertEquals(listOf(0..2), s.highlights("Kürşat", "kür"))
+    }
 }

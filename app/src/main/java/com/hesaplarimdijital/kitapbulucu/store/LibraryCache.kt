@@ -3,6 +3,7 @@ package com.hesaplarimdijital.kitapbulucu.store
 import com.hesaplarimdijital.kitapbulucu.model.Owner
 import org.json.JSONObject
 import java.io.File
+import java.io.IOException
 import java.security.MessageDigest
 
 /**
@@ -45,13 +46,21 @@ class LibraryCache(val dir: File) {
         }
     }
 
+    /**
+     * Keeps [bytes] as the last good copy. The copy is only a convenience: when the device is full
+     * the list goes on without it, and [load] takes no copy that does not match its note.
+     */
     fun save(owner: Owner, bytes: ByteArray, meta: Meta) {
-        dir.mkdirs()
-        val temp = File(dir, "${owner.name}.tmp")
-        temp.writeBytes(bytes)
-        if (!temp.renameTo(dataFile(owner))) {
-            dataFile(owner).writeBytes(bytes)
-            temp.delete()
+        try {
+            dir.mkdirs()
+            val temp = File(dir, "${owner.name}.tmp")
+            temp.writeBytes(bytes)
+            if (!temp.renameTo(dataFile(owner))) {
+                dataFile(owner).writeBytes(bytes)
+                temp.delete()
+            }
+        } catch (e: IOException) {
+            return
         }
         saveMeta(owner, meta)
     }
@@ -65,7 +74,11 @@ class LibraryCache(val dir: File) {
             .put("changedAt", meta.changedAt ?: -1)
             .put("fileModifiedAt", meta.fileModifiedAt ?: -1)
             .put("displayName", meta.displayName ?: "")
-        metaFile(owner).writeText(json.toString())
+        try {
+            metaFile(owner).writeText(json.toString())
+        } catch (e: IOException) {
+            // see [save]
+        }
     }
 
     fun clear(owner: Owner) {
