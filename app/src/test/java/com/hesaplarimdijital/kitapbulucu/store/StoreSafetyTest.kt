@@ -444,7 +444,6 @@ class StoreSafetyTest {
 
     // ------------------------------------------------------------------ the same book in two rows
 
-    @Ignore("fix-store stage B: S-11")
     @Test
     fun undoingADeletePutsTheRowBackNextToItsTwin() {
         val twin = alfa.copy(shelf = "Z9", note = "ikinci", isbn = "9780000000001")
@@ -456,7 +455,6 @@ class StoreSafetyTest {
         assertEquals(2, fileBooks().size)
     }
 
-    @Ignore("fix-store stage B: S-19")
     @Test
     fun aBookMovedOntoItsTwinBringsItsDetails() {
         val book = Book("Kar", "X", "A1", isbn = "978", note = "Dedemden kaldı")
@@ -467,6 +465,47 @@ class StoreSafetyTest {
         store.undo()
         assertEquals(listOf(mine), fileBooks(meUri))
         assertEquals(listOf(book), fileBooks())
+    }
+
+    /** After delete + undo and after add + undo the file holds exactly the rows it had, whatever rows of one book it has. */
+    @Test
+    fun undoGivesBackExactlyTheRowsOfBefore() {
+        val kar = Book("Kar", "X", "A1", extra = listOf("", "tr"))
+        val tables = listOf(
+            listOf(kar, kar.copy(shelf = "B2", publisher = "Can")),
+            listOf(kar, kar), // two rows that say the same
+            listOf(kar, kar.copy(shelf = "")),
+            listOf(kar.copy(note = "a"), kar.copy(note = "b", copies = 2), beta.copy(extra = listOf("ödünç", ""))),
+            listOf(kar.copy(extra = listOf("ödünç", "tr")), kar.copy(shelf = "B2")), // the only text of an unnamed column
+        )
+        for (rows in tables) {
+            val sheet = rawSheet(
+                listOf("Kitap Adı", "Yazar", "Raf", "Adet", "Yayınevi", "Not", "", "Dil"),
+                *rows.map { listOf(it.title, it.author, it.shelf, it.copies.toString(), it.publisher, it.note) + it.extra }.toTypedArray(),
+            )
+            val store = started(sheet)
+            /** Each row with how often it is there; a column that left the file and came back may stand in another place. */
+            fun rows(table: BookTable) = table.books.groupingBy { book ->
+                book.copy(extra = emptyList()) to table.extraHeaders.zip(book.extra).filter { it.second.isNotEmpty() }.toSet()
+            }.eachCount()
+            val table = store.state(Owner.DAD).table!!
+            val before = table.books
+            repeat(before.size) { // the row put back goes to the end, so the first one is a different one each time
+                store.submit(Change.Remove(Owner.DAD, store.state(Owner.DAD).table!!.books[0]), "sil")
+                assertEquals(before.size - 1, fileBooks().size)
+                store.undo()
+                assertNull(store.state(Owner.DAD).writeFailure)
+                assertEquals(rows(table), rows(file()))
+            }
+            val added = listOf(Book("Kar", "X"), Book("KAR", "x", "A1", 2, note = "yeni"), Book("Kar", "X", "C9"), Book("Kar", "X", publisher = "YKY"))
+            for (book in added) {
+                store.submit(Change.Add(Owner.DAD, book.copy(extra = List(before[0].extra.size) { "" })), "ekle")
+                store.undo()
+                assertNull(store.state(Owner.DAD).writeFailure)
+                assertEquals(book.toString(), rows(table), rows(file()))
+            }
+            folder.root.resolve("library").deleteRecursively()
+        }
     }
 
     // ------------------------------------------------------------------ writes that were not confirmed

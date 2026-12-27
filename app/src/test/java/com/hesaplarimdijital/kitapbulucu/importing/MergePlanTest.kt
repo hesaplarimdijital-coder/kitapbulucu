@@ -110,6 +110,14 @@ class MergePlanTest {
     }
 
     /** The list after the merge, every question answered with [same]. */
+    @Test
+    fun aBookOnTwoShelvesOrInTwoEditionsComesInAsTwoRows() {
+        val shelves = listOf(Book("Kar", "Orhan", "A1", publisher = "Can"), Book("Kar", "Orhan", "B2", publisher = "YKY"))
+        assertEquals(shelves, merged(emptyList(), shelves))
+        val editions = listOf(Book("Kar", "Orhan", year = "1990"), Book("Kar", "Orhan", year = "2005"))
+        assertEquals(editions, merged(emptyList(), editions))
+    }
+
     private fun merged(current: List<Book>, incoming: List<Book>, same: Boolean = true): List<Book> {
         val plan = MergePlan.plan(Owner.DAD, current, BookTable(incoming))
         val (changes, _) = MergePlan.changes(plan, MergePlan.Choices(sameBook = plan.ambiguous.associate { it.key to same }))!!

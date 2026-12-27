@@ -299,24 +299,21 @@ class LibraryStore(
         val result = ArrayList<Change?>(changes.size) // in step with changes; null when there is nothing to take back
         for (change in changes) {
             val list = change.list
-            val rows = tables.getOrPut(change.owner to list) {
-                val state = state(change.owner)
-                (if (list == BookList.WISHES) state.wishes else state.table)?.let { ChangeApplier.Rows(it.books, list = list) }
-            }
+            val table = state(change.owner).let { if (list == BookList.WISHES) it.wishes else it.table }
+            val rows = tables.getOrPut(change.owner to list) { table?.let { ChangeApplier.Rows(it.books, it.extraHeaders.size, list) } }
             val inverse = when (change) {
                 is Change.Add -> {
-                    val existing = rows?.loose(change.book)?.takeIf { it >= 0 }?.let { rows.books[it] }
+                    // the same row, changed the same way, as when the change is applied
+                    val existing = rows?.foldTarget(change.book)?.takeIf { it >= 0 }?.let { rows.books[it] }
+                    val book = rows?.shaped(change.book) ?: change.book
                     when {
-                        existing == null || change.headings != null -> Change.Remove(change.owner, change.book, list = list)
+                        existing == null || change.headings != null -> Change.Remove(change.owner, book, list = list)
                         list == BookList.WISHES -> null // it was on the list already, so nothing was added
-                        else -> Change.Edit(change.owner, existing.copy(copies = existing.copies + change.book.copies), existing)
+                        else -> Change.Edit(change.owner, ChangeApplier.folded(existing, book), existing)
                     }
                 }
                 is Change.Edit -> Change.Edit(change.owner, change.after, change.before, list = list)
-                is Change.Remove -> Change.Add(
-                    change.owner, change.before, list = list,
-                    headings = if (list == BookList.WISHES) state(change.owner).wishes?.extraHeaders.orEmpty() else null,
-                )
+                is Change.Remove -> Change.Add(change.owner, change.before, list = list, headings = table?.extraHeaders.orEmpty())
             }
             result.add(inverse)
             if (inverse != null) inverseIds[change.id] = inverse.id

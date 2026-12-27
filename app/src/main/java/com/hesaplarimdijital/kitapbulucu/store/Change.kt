@@ -27,9 +27,9 @@ sealed interface Change {
     val list: BookList
 
     /**
-     * [headings] is set only when undo puts a removed wish back: the headings of its [Book.extra]
-     * cells. Such a wish comes back as its own row with everything it held, next to another row of
-     * the same book and with a column that had left the sheet along with it.
+     * [headings] is set only when undo puts a removed row back: the headings of its [Book.extra]
+     * cells. Such a book or wish comes back as its own row with everything it held, next to another row
+     * of the same book and with a column that had left the sheet along with it.
      */
     data class Add(
         override val owner: Owner,

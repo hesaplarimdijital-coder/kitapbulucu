@@ -444,7 +444,7 @@ class LibraryStoreTest {
         documents.bytes[dadUri] = workbook(*dadBooks)
         val store = store()
         store.start()
-        store.submit(Change.Add(Owner.DAD, Book("sefil fenerciler", "Halit Oruç", "Z9")))
+        store.submit(Change.Add(Owner.DAD, Book("sefil fenerciler", "Halit Oruç")))
         store.submit(Change.Remove(Owner.DAD, karTanesi))
         assertEquals(listOf(dadBooks[0].copy(copies = 3), dadBooks[1]), fileBooks())
         val landed = store.notices.value.filterIsInstance<StoreNotice.ChangesLanded>()

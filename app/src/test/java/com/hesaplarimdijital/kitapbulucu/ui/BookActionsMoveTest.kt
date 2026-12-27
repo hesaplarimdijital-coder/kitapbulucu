@@ -134,7 +134,7 @@ class BookActionsMoveTest {
         says("Bu kitap Barış'ın listesinde zaten var")
         silentAbout("rafı boş gelir")
         click("Bir kopyayı taşı (2 kalır)")
-        assertEquals(listOf(there.copy(copies = 2)), books(Owner.ME))
+        assertEquals(listOf(there.copy(copies = 2, note = "Eski baskı")), books(Owner.ME)) // what the row did not say comes along
     }
 
     @Test

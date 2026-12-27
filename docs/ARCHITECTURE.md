@@ -97,8 +97,10 @@ Bir dosyaya yazma sırası (tek iş parçacığı, `Mutex`):
 Çakışma kuralları (2. adım):
 
 - `Edit`: `before` satırı aynen bulunamazsa aynı ad+yazar+İmzalı değerli satır aranır; bulunursa yalnızca kullanıcının değiştirdiği alanlar uygulanır, bulunamazsa `after` yeni satır olarak eklenir.
-- `Remove`: satır aynen ya da ad+yazar+İmzalı değeriyle bulunamazsa atlanır ve "zaten yok" diye bildirilir.
-- `Add`: aynı ad+yazar+İmzalı değeri varsa yeni satır eklenmez, `Adet` artırılır.
+- `Remove`: satır aynen ya da ad+yazar+İmzalı değeriyle bulunamazsa atlanır ve "zaten yok" diye bildirilir. Satırın `Adet`'i bu arada artmışsa yalnızca değişiklikteki kadarı düşülür (`REMOVED_SOME`): başkasının eklediği kopya kalır. Aynı nedenle birebir bulunamayan satırda `Edit`, `Adet` değişikliğini fark olarak uygular (en az 1).
+- `Add`: aynı ad+yazar+İmzalı değerli satır **uyumluysa** yeni satır eklenmez: raf, yayınevi, yıl, ISBN ve tanınmayan sütunlar aynı ya da birinde boş olmalı. O zaman `Adet` artar, satırın boş alanları gelen kitaptan dolar, farklı not "; " ile sona eklenir; dolu alan asla değişmez. Uyumlu satır yoksa (başka raf, başka baskı) kitap kendi satırı olur.
+- Aynı kitabın birden çok satırı varsa birebir olmayan eşleşme, alanları en çok uyan satırı seçer.
+- Geri alma (kütüphane): silinen satır `Add.headings` ile hep kendi satırı olarak döner; katlanmış bir `Add`'in tersi, uygulamanın kullandığı aynı işlevle (`ChangeApplier.folded`) hesaplanır. Silip geri alınca ve ekleyip geri alınca dosyada tam olarak önceki satırlar kalır.
 
 Zorunlu gereksinimden bilinçli sapma: SAF tek belge izniyle "geçici dosyaya yaz, sonra yerine koy" yapamaz (kardeş dosya oluşturma ve yeniden adlandırma yok). Yerine 3–6. adımlar uygulanır: hedefe yalnızca eksiksiz ve doğrulanmış içerik yazılır, öncesinde yedek alınır, sonrasında geri okunur. Klasör izni çalışırsa (spike) gerçek geçici dosya yöntemi de denenir.
 
