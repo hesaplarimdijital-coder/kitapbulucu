@@ -50,7 +50,7 @@ class BookActionsMoveTest {
     private lateinit var actions: BookActions
     private var saved = false
 
-    private fun open(dad: BookTable = BookTable(listOf(sefil, single)), mine: BookTable = BookTable(emptyList()), me: Owner? = Owner.ME) {
+    private fun open(dad: BookTable = BookTable(listOf(sefil, single)), mine: BookTable = BookTable(emptyList()), me: Owner? = Owner.ME, mineLinked: Boolean = true) {
         val context: Context = ApplicationProvider.getApplicationContext()
         val documents = FakeDocuments()
         val dadUri = Uri.parse("content://test/Babam.xlsx")
@@ -59,7 +59,7 @@ class BookActionsMoveTest {
         documents.bytes[meUri] = XlsxWriter.write(listOf(mine.toSheetSpec("Benim")))
         val links = FileLinks(context.getSharedPreferences("move-links", Context.MODE_PRIVATE))
         links.set(Owner.DAD, dadUri, "Babam.xlsx")
-        links.set(Owner.ME, meUri, "Benim.xlsx")
+        if (mineLinked) links.set(Owner.ME, meUri, "Benim.xlsx")
         store = LibraryStore(links, documents, LibraryCache(folder.root), CoroutineScope(Dispatchers.Unconfined), io = Dispatchers.Unconfined).also { it.start() }
         val settings = me?.let { owner -> AppSettings(context.getSharedPreferences("move-app", Context.MODE_PRIVATE)).also { it.updateMe(owner) } }
         actions = BookActions(store, settings, context.resources) { _, _ -> }
@@ -203,5 +203,30 @@ class BookActionsMoveTest {
         assertTrue(saved)
         assertEquals(listOf(single.copy(shelf = "3C")), books(Owner.ME))
         assertEquals(listOf(sefil), books(Owner.DAD))
+    }
+
+    /** S-7: the book would leave its list and be on none. */
+    @Test
+    fun aListWithoutAFileTakesNoBook() {
+        open(mineLinked = false)
+        move(single)
+        says("Barış'ın listesi için dosya seçilmemiş")
+        click("Tamam")
+        save(sefil, sefil.copy(copies = 1))
+        says("Barış'ın listesi için dosya seçilmemiş")
+        click("Tamam")
+        assertTrue(!saved)
+        assertEquals(listOf(sefil, single), books(Owner.DAD))
+        assertEquals(0, store.state(Owner.ME).pendingChanges)
+    }
+
+    /** X-1: an edit is saved, not added. */
+    @Test
+    fun anEditInTheOtherListIsConfirmedAsASave() {
+        open()
+        compose.runOnUiThread { actions.saveEdit(Owner.DAD, single, Owner.DAD, single.copy(shelf = "C3")) { saved = true } }
+        click("Evet, kaydet")
+        assertTrue(saved)
+        assertEquals("C3", books(Owner.DAD)[1].shelf)
     }
 }

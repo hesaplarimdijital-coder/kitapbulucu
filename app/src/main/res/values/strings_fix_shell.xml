@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- forms that ask before text is lost, undo, merge and shortcut texts -->
+<resources>
+    <string name="shortcut_search">Find a book</string>
+    <string name="edit_confirm">Yes, save</string>
+    <string name="form_close">Close</string>
+    <string name="form_resumed">Your half-filled form is back; it has not been saved yet.</string>
+    <string name="discard_title">Discard what you typed?</string>
+    <string name="discard_text">What you typed has not been saved.</string>
+    <string name="discard_kept_text">A form you started earlier is still waiting, not saved.</string>
+    <string name="discard_confirm">Discard</string>
+    <string name="discard_keep">Keep typing</string>
+    <string name="discard_merge_title">Discard your choices?</string>
+    <string name="discard_merge_text">The merge has not been applied; your answers and ticks will be lost.</string>
+    <string name="discard_merge_keep">Back to the merge</string>
+    <string name="not_linked_title">No file is chosen for %1$s</string>
+    <string name="not_linked_text">Nothing was changed. Choose the file in Settings first, then try again.</string>
+    <string name="not_linked_ok">OK</string>
+    <string name="undo_done">Undone: %1$s</string>
+    <string name="undo_nothing">There is nothing to undo</string>
+    <string name="undo_refused">The last change cannot be undone right now: the to-buy list cannot be changed</string>
+    <string name="import_only_wishes">Only the “Alınacaklar” (to buy) sheet of this file is filled; it has no book list to merge.</string>
+    <string name="import_answers_kept">Your answers are saved.</string>
+    <string name="import_answers_kept_text">Nothing changed in the list. The next merge will not ask about these books again.</string>
+    <string name="table_keys_title">In a table</string>
+    <string name="table_key_edit">Edit the book</string>
+    <string name="table_key_delete">Delete the selected books</string>
+    <string name="table_key_all">Select all</string>
+    <string name="table_key_none">Clear the selection</string>
+</resources>

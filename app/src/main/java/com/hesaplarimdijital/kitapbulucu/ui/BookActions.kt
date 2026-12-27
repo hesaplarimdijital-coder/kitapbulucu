@@ -92,6 +92,7 @@ class BookActions internal constructor(
      */
     fun move(owner: Owner, book: Book) {
         val target = other(owner)
+        if (hasNoFile(target)) return
         val identity = ChangeApplier.identity(book)
         val there = store.state(target).table?.books.orEmpty().any { ChangeApplier.identity(it) == identity }
         val arrival = if (there) resources.getString(R.string.move_joins, inList(target)) else resources.getString(R.string.move_unshelved)
@@ -126,6 +127,17 @@ class BookActions internal constructor(
         )
     }
 
+    /** Says so when no file is chosen for [owner]'s list: a book sent there would be on no list the user sees. */
+    private fun hasNoFile(owner: Owner): Boolean {
+        if (store.state(owner).isLinked) return false
+        question = Question(
+            resources.getString(R.string.not_linked_title, LibraryTexts.listName(resources, owner)),
+            resources.getString(R.string.not_linked_text),
+            listOf(DialogAction(resources.getString(R.string.not_linked_ok), primary = true) {}),
+        )
+        return true
+    }
+
     fun edit(owner: Owner, book: Book) = onEdit(owner, book)
 
     /** Takes [wish] off [owner]'s to-buy list at once ("Geri al" brings it back); the other person's list asks first. */
@@ -153,6 +165,7 @@ class BookActions internal constructor(
      */
     fun saveEdit(fromOwner: Owner, before: Book, toOwner: Owner, after: Book, onSaved: () -> Unit) {
         val moving = fromOwner != toOwner
+        if (moving && hasNoFile(toOwner)) return
         if (moving && before.copies > 1 && after.copies == before.copies) {
             askMove(fromOwner, before, toOwner, after, onMoved = onSaved)
             return
@@ -178,7 +191,7 @@ class BookActions internal constructor(
         question = Question(
             after.title,
             listOf(left, warning).filter { it.isNotEmpty() }.joinToString("\n\n"),
-            listOf(DialogAction(resources.getString(if (moving) R.string.move_confirm else R.string.add_confirm), primary = true) { apply() }, DialogAction(resources.getString(R.string.action_cancel)) {}),
+            listOf(DialogAction(resources.getString(if (moving) R.string.move_confirm else R.string.edit_confirm), primary = true) { apply() }, DialogAction(resources.getString(R.string.action_cancel)) {}),
         )
     }
 

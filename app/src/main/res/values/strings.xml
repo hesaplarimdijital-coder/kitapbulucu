@@ -205,7 +205,6 @@
     <string name="library_add">Add book</string>
     <string name="library_empty">This list is empty.</string>
     <string name="library_not_linked">No file chosen for this list. Choose it in Settings.</string>
-    <string name="library_hint">Right-click a row (or long-press it) for edit, delete and move. F2 edits, Del deletes the selected row.</string>
 
     <!-- shelves (S-21, S-22) -->
     <string name="shelves_unshelved">No shelf</string>

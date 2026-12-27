@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- yazılanlar silinmeden önce soran formlar, geri alma, birleştirme ve kısayol metinleri -->
+<resources>
+    <string name="shortcut_search">Kitap ara</string>
+    <string name="edit_confirm">Evet, kaydet</string>
+    <string name="form_close">Kapat</string>
+    <string name="form_resumed">Yarım bıraktığınız form geri geldi; henüz kaydedilmedi.</string>
+    <string name="discard_title">Yazdıklarınız silinsin mi?</string>
+    <string name="discard_text">Yazdıklarınız henüz kaydedilmedi.</string>
+    <string name="discard_kept_text">Daha önce yarım bıraktığınız bir form kaydedilmeden duruyor.</string>
+    <string name="discard_confirm">Sil</string>
+    <string name="discard_keep">Yazmaya devam et</string>
+    <string name="discard_merge_title">Seçimleriniz silinsin mi?</string>
+    <string name="discard_merge_text">Birleştirme henüz uygulanmadı; yanıtlarınız ve işaretleriniz kaybolur.</string>
+    <string name="discard_merge_keep">Birleştirmeye dön</string>
+    <string name="not_linked_title">%1$s için dosya seçilmemiş</string>
+    <string name="not_linked_text">Hiçbir şey değişmedi. Önce Ayarlar\'dan dosyayı seçin, sonra yeniden deneyin.</string>
+    <string name="not_linked_ok">Tamam</string>
+    <string name="undo_done">Geri alındı: %1$s</string>
+    <string name="undo_nothing">Geri alınacak bir işlem yok</string>
+    <string name="undo_refused">Son işlem şu an geri alınamıyor: alınacaklar listesi değiştirilemiyor</string>
+    <string name="import_only_wishes">Bu dosyada yalnızca “Alınacaklar” sayfası dolu; birleştirilecek bir kitap listesi yok.</string>
+    <string name="import_answers_kept">Yanıtlarınız kaydedildi.</string>
+    <string name="import_answers_kept_text">Listede bir şey değişmedi. Bir dahaki birleştirmede bu kitaplar yeniden sorulmaz.</string>
+    <string name="table_keys_title">Tabloda</string>
+    <string name="table_key_edit">Kitabı düzenle</string>
+    <string name="table_key_delete">Seçili kitapları sil</string>
+    <string name="table_key_all">Hepsini seç</string>
+    <string name="table_key_none">Seçimi kaldır</string>
+</resources>

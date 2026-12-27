@@ -204,7 +204,6 @@
     <string name="library_add">Kitap ekle</string>
     <string name="library_empty">Bu liste boş.</string>
     <string name="library_not_linked">Bu liste için dosya seçilmedi. Ayarlar\'dan seçin.</string>
-    <string name="library_hint">Düzenlemek, silmek ve taşımak için satıra sağ tıklayın (ya da basılı tutun). F2 düzenler, Del seçili satırı siler.</string>
 
     <!-- raflar (S-21, S-22) -->
     <string name="shelves_unshelved">Rafı yazılmamış</string>
