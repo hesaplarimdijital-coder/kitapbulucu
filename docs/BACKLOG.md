@@ -361,6 +361,69 @@ Kaynak: kullanıcının 1.0.0 denemesi.
 - [ ] Telefonda: Kütüphane'de liste kaydırılırken ve dururken ekranın en altında, düğmelerin altında yazı çizgisi görünmüyor.
 - [ ] Telefonda: Ekle/Düzenle açıkken ve alt sayfa (kitap sayfası) açıkken de en alt satırda liste görünmüyor.
 
+## Sürüm 1.5.0 (27.12.2026): taşıma, Alınacaklar, baştan aşağı inceleme
+
+Kaynak: kullanıcının 27.12.2026 isteği (bir adet taşıma; Alınacaklar sayfası; arayüzün ve işlevlerin baştan aşağı incelenip sorunların çözülmesi). İşler alt ajanlarla yapıldı (Opus ve Sonnet; orkestratör Fable). Beş inceleme (saklama/Excel, mantık, tablet/DeX, telefon, metinler) 108 bulgu çıkardı; çoğu başarısız olan bir testle doğrulandı ve o testler düzeltmeyle birlikte depoya girdi. Derleme ve testler bu oturumda yerelde çalıştı (`tools/dev/setup_local_build.sh`).
+
+### S-43 Taşıma: birden fazla adet varsa biri taşınır · 3 · [O] · bitti (tablette ve telefonda denenecek)
+- [x] "Taşı": Adet 1'den büyükse soru "Birini taşı (N kalır)" / "Hepsini taşı (N)" / "Vazgeç"; tek geri alma adımı.
+- [x] Eski listedeki adet, kopya yeni dosyaya yazılmadan düşmez (`Change.waitFor` artık `Edit`'te de var); geri alma ters sırayla bekler; yedekten geri yükleme bekleyen öteki yarıyı da düşürür (önceden kitap iki dosyadan da çıkabiliyordu).
+- [x] Taşınan kitap yeni listeye rafsız gelir (iki kütüphanenin rafları ayrı; eski kod öteki listede olmayan bir raf oluşturuyordu). Hedefte aynı kitap varsa adedi artar, rafı değişmez. (Orkestratör kararı; kullanıcıya bildirildi.)
+- [x] Düzenleme formunda "Kimin" değişince: adet aynı kaldıysa aynı soru; adet düşürüldüyse o kadarı taşınır, kalanı eski satırda durur.
+- [x] Dosyalardan birinde uygulamanın tanımadığı bir sütun varken taşıma hiç yazılamıyor, o listenin sonraki değişikliklerini de tıkıyordu: hücreler başlık adına göre taşınır; taşınamayan dolu hücre soruda söylenir.
+- [ ] Tablette: 3 adetli bir kitabı "Birini taşı" ile taşı; MKE'de 2, Barış'ta 1 (rafsız) olmalı; "Geri al" eski hâline döndürmeli.
+
+### S-44 Alınacaklar sayfası · 8 · [O] · bitti (tablette ve telefonda denenecek)
+- [x] Liste kişinin kendi Excel dosyasında `Alınacaklar` adlı ikinci sayfada durur (Kitap Adı, Yazar, Yayınevi, Not; kullanıcının eklediği sütunlar korunur). Liste boşsa sayfa yazılmaz. Kitap listesinin sayfası değişmez. (Orkestratör kararı; kullanıcıya bildirildi: telefonda ve tablette aynı liste görünsün, yedeği alınsın diye.)
+- [x] Sayfa: DeX ve tablette tablo (sıralama, sağ tık menüsü, Enter/F2/Del), telefonda liste ve alttan açılan sayfa; MKE | Barış seçimi; boş liste ve "değiştirilemiyor" durumları (.csv dosya, okunamayan sayfa).
+- [x] Kitap bir kütüphanede zaten varsa satırda "MKE'de var · C2" yazar; formda bilgi olarak, aynı kitap listedeyse engel olarak gösterilir.
+- [x] "Aldım": dolu gelen Kitap ekle formu (raf yazılabilir); kaydedince kitap kütüphaneye eklenir ve listeden çıkar, tek geri alma adımı, tek yazma.
+- [x] Ara'da "iki kütüphanede de yok" durumunda "Alınacaklara ekle"; Alınacaklar'da Ctrl+N, her yerde Ctrl+Shift+N.
+- [x] Gezinme: kenar çubuğunda Raflar'dan sonra; telefonda alt çubuk Ara, Kütüphane, Raflar, Alınacaklar ve kitin "Daha fazla" sekmesi (Ayarlar orada; kit en çok 4 sekme alıyor).
+- [x] Eski sürüm (1.4.2) bu sayfayı düz metin olarak taşır, yeni sürüm yine okur. CI örnek `Benim.xlsx`'i iki sayfayla üretip openpyxl ve LibreOffice ile açar.
+- [ ] Telefonda: bir kitap ekle, tablette göründüğünü gör; "Aldım" ile kütüphaneye geçir; Excel'de dosyayı açıp iki sayfaya bak.
+
+### S-45 İnceleme: saklama, Excel, arama ve birleştirme · 8 · [O] · bitti (gerçek dosyalarla denenecek)
+Veri kaybı ya da yazılamayan liste (hepsi testle doğrulandı, düzeltildi):
+- [x] Başlıksız bir sütuna (son başlığın sağına) yazılan metin ilk yazmada siliniyordu; artık okunur ve korunur. Boşalan başlıksız sütun listeyi yazılamaz bırakmaz.
+- [x] Yarıda kesilen bir yazma belgeyi 0 bayt bıraktıysa sonraki deneme yalnızca bekleyen kitabı yazıp listeyi siliyordu: boş belge, daha önce kitap okunmuş bir liste için "yeni liste" sayılmaz.
+- [x] Dosyaya ulaşmış ama doğrulanamamış bir yazma ikinci kez uygulanıyordu (adet ikiye katlanır, ikinci satır silinir): her yazma önce cihaza not edilir (`WriteJournal`), sonraki denemede dosyanın özetine bakılır; yazmadan hemen önce dosya bir kez daha okunur.
+- [x] Geri alma ya da silme, öteki kişinin o sırada eklediği adetleri de götürüyordu: yalnızca kullanıcının adedi düşer, "farklı işlendi" notu çıkar.
+- [x] Aynı dosya iki liste için seçilebiliyor, taşınan kitap kayboluyordu: reddedilir.
+- [x] Tarih biçimli hücreye yazılmış ISBN, dolu depolama ya da sağlayıcı hatası uygulamayı her açılışta kapatıyordu.
+- [x] Sonunda boşluk olan sayfa adı, yapıştırılan denetim karakteri, "Kitap/Yazar" adlı bir kitap listeyi kalıcı olarak yazılamaz yapıyordu.
+- [x] Aynı kitabın başka raftaki satırı ekleme, birleştirme ve geri almada tek satıra eziliyordu: eklenen kitap yalnızca rafı, yayınevi, yılı ve ISBN'i uyuşan satıra katılır, yoksa ayrı satır olur; katılırken boş alanlar dolar, not eklenir; geri alma satırı aynen geri koyar (ARCHITECTURE 7).
+- [x] İmzalı sütununa yazılmış serbest metin siliniyordu: imzalı sayılır, metin Not'a gider.
+- [x] Yedekten geri yüklemeden sonra eski "Geri al" listeyi bozuyordu; yazma sırasında geri yüklenen yedek üstüne yazılıyordu.
+- [x] Seçili sayfa Excel'de yeniden adlandırılınca uygulama sessizce başka sayfayı kullanıyordu: sorar.
+Arama ve birleştirme:
+- [x] Türkçe harfli sorgu, Türkçe harfsiz yazılmış kitabı bulur (alt sırada); rakamlı sözcükte yazım toleransı yok ("1984" ≠ "1985"); 200 sonuç sınırı gruplamadan önce kesip sayıyı ve sahibi yanlış gösteriyordu; yabancı harfler (Žižek) katlanır.
+- [x] Birleştirme: imza işareti ve adet dosyadan silinmez; satır sırası sonucu değiştirmez; "Birinci/İkinci Kitap", "A/B cildi" yazım hatası sayılmaz; yazım hatası eşleşmesi sorulur; yalnızca büyük/küçük harf ya da boşluk farkı değişiklik sayılmaz.
+- [x] "Yazar Adı", "Raf Kodu", "Basım Tarihi" gibi başlıklar tanınır; başlığın üstünde kalan kitaplar kaybolmaz.
+- [ ] Gerçek dosyalarla (kopya üzerinde): fix-store raporundaki beş adım (ekleyip hemen kapat; çevrimdışı ekle-sil; Excel'de aynı anda düzenle; binlerce kitapla yazma süresi; geri yüklemeden sonra "Geri al" yok).
+
+### S-46 İnceleme: arayüz ve metinler (telefon, tablet, DeX) · 8 · [O][S] · bitti (cihazlarda denenecek)
+- [x] Kütüphane tablosu (DeX): fare tıklamasından sonra F2/Del çalışmıyor, oklar ile işaretli satır ayrışıyordu; artık tuşlar işaretli satırlara uygulanır (oklar, Home/End, PgUp/PgDn, Shift, Ctrl+A, Esc, Enter, F2, Del, Menü tuşu). Birkaç satır seçiliyken silme hepsini tek soruyla siler.
+- [x] Raf sütunu doğal sırada, boşlar sonda; sıralayınca liste baştan; sıralama ekran değişse de kalır; tablette dokununca kitabın sayfası; Enter ve çift tıklama düzenler.
+- [x] Raflar: "Raftaki diğer kitaplar" yanlış rafı açıyordu; geniş ekranda Geri önce eklemeyi bitirir sonra rafı kapatır; raf listesi yerinde kalır; kitap ekleme paneli bütün sonuçları gösterir ve "hepsini koy" 50'de kesmez; "0 kitap" alt başlığı yok; uzun raf adı kısalmaz; raf satırında sağ tık menüsü.
+- [x] Ara: uzun raf adı kitap adını ezmez; açılan sonuçta "Rafa koy…" ve "Kopyala", sağ tık menüsü; Tab düğmelere geçer, F2 düzenler; açık sonuç ekrandan çıkıp dönünce durur.
+- [x] Formlar ve kabuk: düzenleme formunda yazılanlar tema/yazı boyu/pencere değişince geri dönüyordu; form açılıp kapanınca arama metni, liste, sıralama, açık raf kayboluyordu; yarım form sormadan kapanıyordu; Kitap ekle'nin tablet ve DeX'te çıkışı yoktu; kurulum ekranında Ctrl+K uygulamayı kapatıyordu; metin yazarken Ctrl+Z kitabı geri alıyordu; onay pencerelerinde Enter vazgeçiyordu.
+- [x] Telefon: geri tuşu sütun seçmede ve yeniden açılan kurulumda uygulamadan çıkıyordu; Ayarlar'daki sonuç cümleleri görünmeyen yerde çıkıyordu; "Kaydet"ten sonraki soru ekran dışında kalıyordu; kısayol listesi telefonda gösterilmez; ISBN alanı harf alır.
+- [x] Metinler: 16 bulgunun 13'ü (yanlış düğme adı, F5 diyen uyarı, çelişkili birleştirme cümlesi, "kopya/adet", "Kitaplık/Kütüphane", "Sütunları eşle" → "Sütunları seç", tırnaklar, tarih dili).
+- [ ] DeX'te: tabloda tıkla, F2; iki satır seç, Del; Ara'da bul → Enter → Tab → Düzenle → Esc: arama yerinde.
+- [ ] Telefonda: Ara → sonuç → Düzenle → geri: arama yerinde; yarım forma geri basınca soruyor.
+
+### K-09 Kit için notlar · [F] · bekliyor (kit deposunda düzeltilir, Release gerekir)
+- `components/Sheets.kt` `GlassBottomSheet` (2.9.0): `MoreStyle.Sheet` ile kapalı sayfa hep bileşimde; ilk `LaunchedEffect` 0'dan 0'a "animasyon" yapar, bir an `showing` doğru olur, sayfanın yüzeyi odağı alır: uygulama açılınca arama kutusunda imleç olmaz. Düzeltme: `progress.value == 0f` iken çıkış animasyonunu atla. O zamana kadar uygulama `MoreStyle.Screen` kullanır ("Daha fazla" bir sayfa açar).
+- `DenseTable`: satır fare tıklamasıyla odak almıyor, okların vardığı satır uygulamaya bildirilmiyor; uygulama Kütüphane ve Alınacaklar tablolarında kendi seçimini ve odak hedefini tutuyor (yaklaşık 60'ar satır). Odaklanan satır geri çağrısı ve tıklamada odak bunu gereksiz kılar.
+- Alt çubuk en çok 4 sekme alıyor; beşinci ekran "Daha fazla"ya düşüyor.
+
+### 1.5.0'da bilerek yapılmayanlar
+- İki dosyanın ayrı işlerde okunması (bir dosya yanıt vermezse öteki de bekler; S-24), kesmeden yazan sağlayıcı ve `*/*` dosya seçimi (kuşku, cihazda denenmeli).
+- İngilizce arayüzde sütun adlarının Türkçe kalması ve İngilizce çoğullar ("1 books"); sayılarda binlik ayraç tutarlılığı.
+- Ara'da "Raftaki diğer kitaplar" ve Hepsi/MKE/Barış süzgecine klavyeyle erişim.
+- Denetçilerin fikirleri: Kütüphane'de süzme alanı; seçili liste ve sıralamanın oturumlar arasında hatırlanması; Ctrl+1/2/3; toplu "öteki listeye taşı"; "rafı yazılmamış" hızlı süzgeci; son 10 yedeğe ek günlük yedek; bekleyen değişikliklerin tek tek vazgeçilebilir listesi; arka arkaya düzenlemelerin tek yazmada toplanması; Alınacaklar'ın Ara sonuçlarında görünmesi.
+
 ## Sıraya konmayı bekleyenler
 
 ### W-01 Windows sürümü (babanın bilgisayarı için) · [F] · bekliyor (kullanıcı desktop-kit 1.0.0'ı bitirince)
