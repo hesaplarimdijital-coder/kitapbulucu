@@ -49,7 +49,8 @@ object ChangeApplier {
         val notes = changes.mapIndexed { i, change -> Note(change, rows.apply(placed[i])) }
         // a row put back may bring back a column that had left the file: every row gets a cell for it
         val books = if (headers.size > table.extraHeaders.size) rows.books.map { fit(it, headers.size) } else rows.books
-        return Result(BookTable(books, headers), notes)
+        // a row left without anything (a shelf with no book, moved "unshelved") would not read back, and nothing could be written any more
+        return Result(BookTable(books.filterNot { it.isBlank }, headers), notes)
     }
 
     /** The result of applying [changes] as the screens should show it before the file is written. */

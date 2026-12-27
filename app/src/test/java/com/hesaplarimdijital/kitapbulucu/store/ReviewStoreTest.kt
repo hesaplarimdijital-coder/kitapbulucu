@@ -138,7 +138,6 @@ class ReviewStoreTest {
     // ------------------------------------------------------------------ values that never read back
 
     /** A row of Babam.xlsx with nothing but a shelf (a divider), or nothing but a cell beside the table, is moved as the screens do it. */
-    @Ignore("R-1")
     @Test
     fun movingARowWithNothingButAShelfDoesNotBlockTheOtherList() {
         val store = started(workbook(alfa, Book("", shelf = "B2")), workbook(beta, sheet = "Benim"))
