@@ -333,6 +333,25 @@ class SearchResultsTest {
         assertTrue("the same book", app.says("2015"))
     }
 
+    /** The best match is the first row: it is on the screen after every change of the search. */
+    @Test
+    @Config(qualifiers = "tr-w411dp-h891dp-mdpi")
+    fun anotherSearchShowsItsResultsFromTheTop() {
+        app.open("defte", InputMode.Touch)
+        compose.onNode(hasScrollToIndexAction()).performScrollToIndex(20)
+        app.settle()
+        app.row("Defter 01").assertDoesNotExist()
+        compose.onNode(hasSetTextAction()).performTextInput("r")
+        app.settle()
+        app.row("Defter 01").assertIsDisplayed()
+        // the filter too
+        compose.onNode(hasScrollToIndexAction()).performScrollToIndex(20)
+        app.settle()
+        compose.onNode(hasText("Barış") and hasClickAction() and !hasText("Defter", substring = true)).performClick()
+        app.settle()
+        app.row("Defter 01").assertIsDisplayed()
+    }
+
     @Test
     @Config(qualifiers = "tr-w411dp-h891dp-mdpi")
     fun onReturnThePhoneShowsTheOpenedResultWithoutTheKeyboard() {

@@ -240,11 +240,14 @@ fun SearchScreen(
         selectedKey = shown[position].key
         selectedAt = position
     }
+    val list = rememberLazyListState()
     // another search starts at its first result, with nothing opened
     fun startOver() {
         selectedKey = null
         selectedAt = 0
         openedKey = null
+        // a list left scrolled down would hide the best matches of the new search
+        list.requestScrollToItem(0)
     }
     fun search(text: String) {
         if (text == query) return
@@ -306,7 +309,6 @@ fun SearchScreen(
             runCatching { field.requestFocus() }
         }
     }
-    val list = rememberLazyListState()
     // the header items before the first result row
     val firstRowItem = if (groups.isEmpty() && suggestions.isNotEmpty()) 1 else 0
     // A row opens where it is: the list never jumps to put it on top. It scrolls only as far as
