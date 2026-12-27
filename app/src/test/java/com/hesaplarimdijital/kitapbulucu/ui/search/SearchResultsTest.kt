@@ -112,6 +112,14 @@ class SearchResultsTest {
         assertEquals("field", app.focus())
     }
 
+    /** A tablet with a keyboard, used by touch until now: the field has its × then. */
+    @Test
+    fun tabSkipsTheClearButton() {
+        app.open("defter", InputMode.Touch)
+        app.press(KeyEvent.KEYCODE_DPAD_DOWN, KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_TAB)
+        assertEquals("Düzenle", app.focus())
+    }
+
     @Test
     fun lettersTypedOnAButtonGoToTheSearch() {
         app.open("defter", InputMode.Pointer)

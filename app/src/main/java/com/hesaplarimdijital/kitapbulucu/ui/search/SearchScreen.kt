@@ -538,7 +538,8 @@ private fun SearchField(query: String, focus: FocusRequester, focusKey: Int, onQ
         }
         if (query.isNotEmpty()) {
             if (touch) {
-                DeskIconButton(DeskIcons.Close, stringResource(R.string.search_clear), { onQueryChange("") }, shortcut = "Esc")
+                // Esc does it on a keyboard: Tab goes straight to the opened result
+                DeskIconButton(DeskIcons.Close, stringResource(R.string.search_clear), { onQueryChange("") }, Modifier.focusProperties { canFocus = false }, shortcut = "Esc")
             } else {
                 KeyCap("Esc")
                 Spacer(Modifier.width(dimens.gapS))
