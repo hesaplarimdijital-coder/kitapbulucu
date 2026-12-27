@@ -205,7 +205,6 @@ class ReviewStoreTest {
     // ------------------------------------------------------------------ the write journal
 
     /** Killed after pending.json was saved and before the note was deleted. Much later a sync leaves the file empty. */
-    @Ignore("R-4")
     @Test
     fun aStaleNoteDoesNotBringBackAnOldList() {
         val store = started(workbook(alfa))

@@ -971,7 +971,9 @@ class LibraryStore(
             return Written.Failed(WriteFailure.CANNOT_READ, loadFailure(e))
         }
         // the app's own last write may have been cut short: then the file from before it is where to start again
-        val unfinished = journal.load(owner, link.uri.toString())
+        // a note none of whose changes waits any more is of a write settled right before the app was killed: its old bytes are history
+        val waiting = pending.all().mapTo(HashSet()) { it.id }
+        val unfinished = journal.load(owner, link.uri.toString())?.takeIf { note -> note.ids.isEmpty() || (note.ids + note.done).any { it in waiting } }
         val halfWritten = unfinished != null && isHalf(owner, document, unfinished.after)
         val original = if (halfWritten) unfinished!!.before else document
         if (original.isEmpty() && hadRows) return Written.Failed(WriteFailure.CANNOT_READ, LoadFailure.DAMAGED)
