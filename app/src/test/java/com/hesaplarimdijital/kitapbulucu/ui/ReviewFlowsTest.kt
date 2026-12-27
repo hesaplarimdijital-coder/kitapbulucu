@@ -26,7 +26,6 @@ import com.hesaplarimdijital.kitapbulucu.store.Change
 import desktopkit.shell.WidthClass
 import desktopkit.theme.InputMode
 import org.junit.After
-import org.junit.Ignore
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
@@ -388,11 +387,6 @@ class ReviewFlowsTest {
 
     // ------------------------------------------------------------- flows: the to-buy list
 
-    private fun passToast() {
-        compose.mainClock.advanceTimeBy(20_000)
-        app.settle()
-    }
-
     private fun addWish(t: String, author: String) {
         app.go(Routes.WISHES)
         app.clickLast("Alınacak ekle")
@@ -407,7 +401,6 @@ class ReviewFlowsTest {
         assertTrue("wish on my list", "Mor Salkım" in wishes(Owner.ME))
         assertNull(app.forms.open)
         if (width == WidthClass.Compact) {
-            passToast()
             app.click("Mor Salkım")
             app.click("Aldım")
         } else {
@@ -439,7 +432,6 @@ class ReviewFlowsTest {
     fun f_boughtACopyIAlreadyHaveThenUndoFromSettings() {
         app.open(Routes.SEARCH, WidthClass.Compact)
         addWish("Kalem 001", "Deniz Yalın")
-        passToast()
         app.click("Kalem 001")
         app.click("Aldım")
         app.click("Kaydet")
@@ -601,10 +593,9 @@ class ReviewFlowsTest {
     }
 
     /**
-     * Phone: a whole shelf is typed one book after the other. The "eklendi · Geri al" toast lies
-     * over "Kaydet": the tap meant for the second book undoes the first and saves nothing.
+     * Phone: a whole shelf is typed one book after the other. An "eklendi · Geri al" toast
+     * over "Kaydet" would undo the first with the tap meant for the second, and save nothing.
      */
-    @Ignore("R-U1: the toast covers Kaydet on the phone's forms")
     @Test
     @Config(qualifiers = PHONE)
     fun toastMustNotCoverKaydet() {
@@ -618,8 +609,7 @@ class ReviewFlowsTest {
         assertEquals("the second is saved", 1, mine("İkinci Kitap").size)
     }
 
-    /** The same on the edit form: the tap on "Kaydet" takes back an earlier delete instead of saving. */
-    @Ignore("R-U1: the toast covers Kaydet on the phone's forms")
+    /** The same on the edit form: the tap on "Kaydet" must save, not take back an earlier delete. */
     @Test
     @Config(qualifiers = PHONE)
     fun toastMustNotCoverKaydetOfAnEdit() {

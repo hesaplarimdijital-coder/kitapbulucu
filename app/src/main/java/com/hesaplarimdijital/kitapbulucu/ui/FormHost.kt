@@ -92,6 +92,13 @@ class FormHost {
         open = null
     }
 
+    /**
+     * On the [phone] a form hides the bottom navigation and the kit's toasts would lie on its own
+     * "Vazgeç / Kaydet" bar, where a tap meant for "Kaydet" hit "Geri al" instead (R-U1). So there is
+     * no toast while a form is open there, and Ctrl+Z does not act on one nobody sees.
+     */
+    fun hidesToasts(phone: Boolean): Boolean = phone && open != null
+
     /** Screen [route] is left, or chosen again: a form open there goes, what was typed in it is kept. */
     fun leave(route: String) {
         val current = open?.takeIf { it.route == route } ?: return

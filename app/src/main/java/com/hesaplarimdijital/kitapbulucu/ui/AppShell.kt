@@ -260,11 +260,15 @@ fun AppShell(
     val phone = widthClass == WidthClass.Compact
     // "“X” silindi · Geri al" and "MKE'nin listesi güncellendi": the kit's toasts, above the bars
     val toasts = rememberToastState()
-    val undo = store?.let { rememberUndo(it, toasts) } ?: {}
+    val quiet = forms.hidesToasts(phone)
+    val undo = store?.let { rememberUndo(it, toasts, quiet) } ?: {}
     if (store != null) {
         LaunchedEffect(undoCount) { forms.once("undo", undoCount) { times -> repeat(times) { undo() } } }
-        UndoToasts(store, toasts, undo)
-        RefreshToasts(store, toasts)
+        // the one asked for last is shown: when both have waited for a form to close, the undo wins
+        RefreshToasts(store, toasts, quiet)
+        UndoToasts(store, toasts, quiet, undo)
+        // the two above take their own toast away, this one "Geri alındı: …"
+        LaunchedEffect(quiet) { if (quiet) toasts.dismissCurrent() }
     }
     DesktopShell(
         spec = spec,
@@ -485,13 +489,14 @@ private fun OverlayPage(phone: Boolean, title: String, onClose: () -> Unit, clea
 
 /**
  * Takes back the last library change and says which one it was: once the toast that offered it has
- * gone, nothing else on the screen would. Says so too when there is nothing to take back.
+ * gone, nothing else on the screen would. Says so too when there is nothing to take back. While
+ * [quiet] (see [UndoToasts]) it says nothing.
  */
 @Composable
-private fun rememberUndo(store: LibraryStore, toasts: ToastState): () -> Unit {
+private fun rememberUndo(store: LibraryStore, toasts: ToastState, quiet: Boolean): () -> Unit {
     val scope = rememberCoroutineScope()
     val resources = LocalContext.current.resources
-    return remember(store, toasts, resources) {
+    return remember(store, toasts, resources, quiet) {
         {
             val label = store.undoLabel.value
             val text = when {
@@ -499,22 +504,30 @@ private fun rememberUndo(store: LibraryStore, toasts: ToastState): () -> Unit {
                 store.undo() -> resources.getString(R.string.undo_done, label)
                 else -> resources.getString(R.string.undo_refused)
             }
-            scope.launch { toasts.show(text, durationMillis = UNDONE_TOAST_MILLIS) }
+            if (!quiet) scope.launch { toasts.show(text, durationMillis = UNDONE_TOAST_MILLIS) }
         }
     }
 }
 
 /**
  * "“X” silindi · Geri al" as the kit's toast after every change, with Ctrl+Z beside the button when
- * a keyboard or mouse is there; Ctrl+Z works on after the toast has gone. On the phone it sits just
- * above the bottom bar, on tablet and DeX at the bottom of the window.
+ * a keyboard or mouse is there. While it is up and nothing has been typed since the change, Ctrl+Z
+ * takes the change back at once, also from a text field (MainActivity.undoKey); outside a text field
+ * and from the Edit menu it works on after the toast has gone. On the phone it sits just above the
+ * bottom bar, on tablet and DeX at the bottom of the window.
+ *
+ * [quiet]: a form is open on the phone, where the toast would lie on "Kaydet"
+ * ([FormHost.hidesToasts]). A toast that is up goes at once, and the offer waits: when the form
+ * closes (saved or not) the last change's toast comes, for its whole time.
  */
 @Composable
-private fun UndoToasts(store: LibraryStore, toasts: ToastState, onUndo: () -> Unit) {
+private fun UndoToasts(store: LibraryStore, toasts: ToastState, quiet: Boolean, onUndo: () -> Unit) {
     val step by store.lastStep.collectAsState()
     val undo = stringResource(R.string.action_undo)
-    LaunchedEffect(step) {
+    LaunchedEffect(step, quiet) {
+        if (quiet) return@LaunchedEffect
         val current = step ?: return@LaunchedEffect
+        // a form that opens cancels this here: the toast goes, the step is not dismissed
         val result = toasts.show(current.label, actionLabel = undo, shortcut = "Ctrl+Z", durationMillis = UNDO_TOAST_MILLIS)
         if (result == ToastResult.ActionPerformed) {
             onUndo()
@@ -536,13 +549,14 @@ private const val REFRESH_TOAST_MILLIS = 5_000L
 
 /**
  * "MKE'nin listesi güncellendi" as a short toast when a re-read finds a list changed outside the
- * app (LibraryStore.updated). Quiet: nothing to answer.
+ * app (LibraryStore.updated). Nothing to answer. While [quiet] it waits, as in [UndoToasts].
  */
 @Composable
-private fun RefreshToasts(store: LibraryStore, toasts: ToastState) {
+private fun RefreshToasts(store: LibraryStore, toasts: ToastState, quiet: Boolean) {
     val updated by store.updated.collectAsState()
     val resources = LocalContext.current.resources
-    LaunchedEffect(updated) {
+    LaunchedEffect(updated, quiet) {
+        if (quiet) return@LaunchedEffect
         val current = updated ?: return@LaunchedEffect
         val text = resources.getString(
             when {
