@@ -15,6 +15,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
+import org.junit.Ignore
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
@@ -302,5 +303,15 @@ class ReviewDeltaTest {
         PendingChanges(library.resolve("pending.json")).addAll(listOf(Change.Remove(Owner.DAD, alfa.copy(shelf = "")), Change.Edit(Owner.DAD, beta, beta.copy(shelf = "Z9"))))
         started(plain("Babam", listOf("Kitap Adı", "Yazar", "Raf", "Adet"), listOf(alfa.title, alfa.author, "", "2 tane"), listOf(beta.title, beta.author, "B2", "3 tane")))
         assertEquals(listOf(alfa.copy(shelf = ""), beta.copy(shelf = "Z9", copies = 3)), inFile("Babam"))
+    }
+
+    /** 1.4.2 showed "2 tane" as one copy, the user made it three there, and that change still waits when the app is updated. */
+    @Ignore("D-5: only a change that waits during the update, on a row whose count holds words")
+    @Test
+    fun aCountSetInTheOldVersionIsNotRaisedByTheNewReading() {
+        library.mkdirs()
+        PendingChanges(library.resolve("pending.json")).add(Change.Edit(Owner.DAD, alfa, alfa.copy(copies = 3)))
+        started(plain("Babam", listOf("Kitap Adı", "Yazar", "Raf", "Adet"), listOf(alfa.title, alfa.author, "A1", "2 tane")))
+        assertEquals(3, inFile("Babam")[0].copies)
     }
 }
