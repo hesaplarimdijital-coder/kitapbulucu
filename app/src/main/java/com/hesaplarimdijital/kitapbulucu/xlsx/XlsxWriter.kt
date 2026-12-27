@@ -129,7 +129,7 @@ object XlsxWriter {
         require(columnCount > 0) { "Sheet ${sheet.name} has no columns" }
         val firstDataRow = if (sheet.plain) 1 else 2
         val lastRow = (sheet.rows.size + firstDataRow - 1).coerceAtLeast(1)
-        val sb = StringBuilder(64 + sheet.rows.size * columnCount * 48)
+        val sb = StringBuilder(64 + (if (sheet.plain) sheet.rows.count { row -> row.any { it.isNotEmpty() } } else sheet.rows.size) * columnCount * 48)
         sb.append(XML_HEADER)
         sb.append("""<worksheet xmlns="$NS" xmlns:r="$REL">""")
         sb.append("""<dimension ref="A1:${CellReferences.columnName(columnCount - 1)}$lastRow"/>""")
@@ -155,6 +155,7 @@ object XlsxWriter {
             sb.append("</row>")
         }
         sheet.rows.forEachIndexed { index, row ->
+            if (sheet.plain && row.all { it.isEmpty() }) return@forEachIndexed // a stray cell on the last row of Excel would make a million rows
             val rowNumber = index + firstDataRow
             sb.append("""<row r="$rowNumber">""")
             for (column in 0 until columnCount) {

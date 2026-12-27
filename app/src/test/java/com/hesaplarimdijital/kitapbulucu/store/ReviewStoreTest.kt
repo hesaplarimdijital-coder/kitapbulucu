@@ -169,7 +169,6 @@ class ReviewStoreTest {
     }
 
     /** One cell far below the end of another sheet (Ctrl+End, a stray key) must not stop the list from being written. */
-    @Ignore("R-11")
     @Test
     fun aStrayCellAtTheEndOfAnotherSheetDoesNotBlockTheList() {
         val rows = List(1_048_575) { emptyList<String>() } + listOf(listOf("", "", "", "x"))
