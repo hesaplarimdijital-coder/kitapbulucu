@@ -40,7 +40,7 @@ class PendingAndBackupsTest {
         assertEquals(listOf(add, remove), second.forOwner(Owner.ME))
         second.remove(listOf(add.id, remove.id))
         assertEquals(listOf(edit), PendingChanges(file).all())
-        second.clear(Owner.DAD)
+        second.discard(second.forOwner(Owner.DAD).map { it.id })
         assertFalse(file.exists()) // nothing pending, nothing on disk
         assertEquals(emptyList<Change>(), PendingChanges(file).all())
     }
@@ -88,7 +88,7 @@ class PendingAndBackupsTest {
         val chained = Change.Remove(Owner.DAD, book, waitFor = waiting.id)
         val unrelated = Change.Edit(Owner.DAD, book, book.copy(note = "x"))
         pending.addAll(listOf(add, waiting, chained, unrelated))
-        pending.clear(Owner.ME)
+        pending.discard(pending.forOwner(Owner.ME).map { it.id })
         assertEquals(listOf(unrelated), pending.all())
         assertEquals(listOf(unrelated), PendingChanges(file).all())
 

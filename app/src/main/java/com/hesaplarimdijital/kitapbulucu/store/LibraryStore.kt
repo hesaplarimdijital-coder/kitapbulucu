@@ -28,6 +28,8 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 
 /**
@@ -105,6 +107,8 @@ class LibraryStore(
     val updated: StateFlow<ListsUpdated?> = _updated.asStateFlow()
 
     private var refreshing = false
+    /** Held while one list's document is read or written, and while a backup is put back: the two never mix. */
+    private val files = Mutex()
     private val _refreshing = MutableStateFlow(false)
 
     /**
@@ -452,37 +456,36 @@ class LibraryStore(
     // ------------------------------------------------------------------ backups, export, import
 
     /**
-     * Puts a backup back (S-24): the file as it is now is backed up first, then the backup's
-     * bytes are written and read back. Changes still pending for that list are dropped, since
+     * Puts a backup back (S-24): the file as it is now is backed up first (when that fails nothing is
+     * written), then the backup's bytes are written and read back. Changes still pending for that list are dropped, since
      * they were made on top of what is being replaced; so are changes to the other list that wait
      * for one of them ([Change.waitFor]). [onResult] gets false on any failure.
      */
     fun restore(owner: Owner, backup: java.io.File, onResult: (Boolean) -> Unit = {}) {
-        val link = links.link(owner) ?: return onResult(false)
+        val replaced = pending.forOwner(owner).map { it.id } // what is done from now on is meant for the restored list
         scope.launch {
-            val ok = withContext(io) {
-                try {
-                    val bytes = backup.readBytes()
-                    val current = try {
-                        documents.readBytes(link.uri)
-                    } catch (e: DocumentException) {
-                        null
+            val ok = files.withLock {
+                val link = links.link(owner) ?: return@withLock false
+                val written = withContext(io) {
+                    try {
+                        val bytes = backup.readBytes()
+                        backups.save(owner, documents.readBytes(link.uri), clock())
+                        documents.writeBytes(link.uri, bytes)
+                        LibraryCache.hashOf(documents.readBytes(link.uri)) == LibraryCache.hashOf(bytes)
+                    } catch (e: Exception) {
+                        false
                     }
-                    if (current != null) backups.save(owner, current, clock())
-                    documents.writeBytes(link.uri, bytes)
-                    LibraryCache.hashOf(documents.readBytes(link.uri)) == LibraryCache.hashOf(bytes)
-                } catch (e: Exception) {
-                    false
                 }
+                if (written) {
+                    pending.discard(replaced)
+                    forgetSteps(owner)
+                    // a move's other half, waiting for one of these, went with them: its list shows the book again
+                    Owner.entries.filter { it != owner }.forEach(::refreshShown)
+                    hashes.remove(owner)
+                }
+                written
             }
-            if (ok) {
-                pending.clear(owner)
-                forgetSteps(owner)
-                // a move's other half, waiting for one of these, went with them: its list shows the book again
-                Owner.entries.filter { it != owner }.forEach(::refreshShown)
-                hashes.remove(owner)
-                refreshNow()
-            }
+            if (ok) refreshNow()
             onResult(ok)
         }
     }
@@ -595,7 +598,7 @@ class LibraryStore(
             do {
                 refreshAgain = false
                 val pendingBefore = pending.all().size
-                for (owner in Owner.entries) {
+                for (owner in Owner.entries) files.withLock {
                     if (readyChanges(owner).isNotEmpty() && links.link(owner) != null) {
                         // a file that cannot be written now is still read: what others change in it must show
                         if (!write(owner)) read(owner)

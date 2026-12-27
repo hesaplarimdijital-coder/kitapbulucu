@@ -55,22 +55,13 @@ class PendingChanges(private val file: File) {
     }
 
     /**
-     * Drops [owner]'s changes unwritten. A change to the other file that waits for one of them goes
-     * with it: the book was never written to its new place, so it must not leave the old one.
+     * Drops the changes with these [ids] unwritten. A change to the other file that waits for one of them
+     * goes with it: the book was never written to its new place, so it must not leave the old one.
      */
-    @Synchronized
-    fun clear(owner: Owner) {
-        ensureLoaded()
-        val dropped = changes.filter { it.owner == owner }.mapTo(HashSet()) { it.id }
-        if (dropped.isEmpty()) return
-        drop(dropped)
-        save()
-    }
-
-    /** Drops the changes with these [ids] unwritten, and what waits for them, as [clear] does. */
     @Synchronized
     fun discard(ids: Collection<String>) {
         ensureLoaded()
+        if (ids.isEmpty()) return
         drop(HashSet(ids))
         save()
     }

@@ -418,7 +418,6 @@ class StoreSafetyTest {
         assertNull(store.undoLabel.value)
     }
 
-    @Ignore("fix-store stage B: S-15")
     @Test
     fun aBackupRestoredDuringAWriteStays() {
         val store = started(workbook(alfa, beta))
