@@ -1025,7 +1025,9 @@ class LibraryStore(
         // 2. the changes on top of that; a to-buy sheet that cannot be read is carried as it is and its changes wait
         val found = parsed.wishes
         val landing = if (found.blocked == null) open else open.filter { it.list == BookList.LIBRARY }
-        if (landing.isEmpty()) {
+        // changes found in the file are settled before anything else is tried: the rest follows in the next pass,
+        // and when that is refused the list can still be read
+        if (landing.isEmpty() || landed.isNotEmpty() && !halfWritten) {
             if (landed.isEmpty()) return Written.WishesHeld(found.blocked!!)
             return Written.Ok(document, LibraryCache.hashOf(document), parsed, info, parsed.table, found.table, landed, emptyList(), emptyList())
         }

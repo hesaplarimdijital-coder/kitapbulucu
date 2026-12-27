@@ -238,7 +238,6 @@ class ReviewDeltaTest {
     }
 
     /** A write arrived unseen and the file is view-only from then on, with one more change waiting: what others change must still show. */
-    @Ignore("D-3")
     @Test
     fun aListThatMayOnlyBeViewedIsReadAfterAnUnseenWrite() {
         val store = started(sheet("Babam", alfa))
