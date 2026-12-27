@@ -1027,7 +1027,8 @@ class LibraryStore(
         try {
             val newest = backups.list(owner).firstOrNull()?.file
             if (newest == null || !newest.readBytes().contentEquals(original)) backups.save(owner, original, now)
-            if (halfWritten && document.isNotEmpty()) backups.save(owner, document, now) // whatever it is, it is about to be replaced
+            // a damaged file about to be replaced is kept too, but not the beginning of our own write: one every retry would push out the real backups
+            if (halfWritten && !isStartOf(document, unfinished!!.after)) backups.save(owner, document, now)
         } catch (e: Exception) {
             return Written.Failed(WriteFailure.BACKUP)
         }
@@ -1077,9 +1078,11 @@ class LibraryStore(
      * included, or a workbook that is not whole. Any other file is somebody's and is not replaced.
      */
     private fun isHalf(owner: Owner, document: ByteArray, meant: ByteArray): Boolean {
-        if (document.size < meant.size && document.indices.all { document[it] == meant[it] }) return true
+        if (isStartOf(document, meant)) return true
         return FileKinds.detect(document) == FileKind.XLSX && (parse(owner, document, null) as? Parsed.Failed)?.failure == LoadFailure.DAMAGED
     }
+
+    private fun isStartOf(document: ByteArray, meant: ByteArray): Boolean = document.size < meant.size && document.indices.all { document[it] == meant[it] }
 
     /** Those of [changes] that the [unfinished] write did bring into the [document], which reads as [now]. */
     private fun landed(owner: Owner, unfinished: WriteJournal.Entry, document: ByteArray, now: Parsed.Ok, changes: List<Change>): List<Change> {

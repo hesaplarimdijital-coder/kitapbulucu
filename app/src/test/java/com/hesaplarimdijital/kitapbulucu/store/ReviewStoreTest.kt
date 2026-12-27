@@ -270,7 +270,6 @@ class ReviewStoreTest {
     // ------------------------------------------------------------------ backups
 
     /** The write is cut short on every retry (one a minute): the ten backups must not all become copies of the same two files. */
-    @Ignore("R-5")
     @Test
     fun retriesOfACutWriteDoNotPushOutTheBackups() {
         val store = started(workbook(alfa))
