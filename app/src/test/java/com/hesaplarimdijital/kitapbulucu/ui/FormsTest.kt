@@ -656,7 +656,7 @@ class FormsTest {
         app.documents.bytes[uri] = file("Eski", "Yeni", "Daha yeni")
         compose.runOnUiThread { app.store.refresh() }
         app.settle()
-        assertTrue(app.shows("Listenin hangi sayfada olduğunu yeniden seçin.", part = true))
+        assertTrue(app.shows("Listenin hangi sayfada olduğunu seçin.", part = true))
         // the notice leads to Settings, where the sheets are
         app.click("Sayfayı seç")
         app.clickLast("Sayfayı seç")
