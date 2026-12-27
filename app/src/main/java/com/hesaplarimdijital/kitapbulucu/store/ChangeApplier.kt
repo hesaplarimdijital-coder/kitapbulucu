@@ -49,7 +49,8 @@ object ChangeApplier {
         val notes = changes.mapIndexed { i, change -> Note(change, rows.apply(placed[i])) }
         // a row put back may bring back a column that had left the file: every row gets a cell for it
         val books = if (headers.size > table.extraHeaders.size) rows.books.map { fit(it, headers.size) } else rows.books
-        return Result(BookTable(books, headers), notes)
+        // a row left without anything (a shelf with no book, moved "unshelved") would not read back, and nothing could be written any more
+        return Result(BookTable(books.filterNot { it.isBlank }, headers), notes)
     }
 
     /** The result of applying [changes] as the screens should show it before the file is written. */
@@ -231,13 +232,15 @@ object ChangeApplier {
         title = if (after.title != before.title) after.title else current.title,
         author = if (after.author != before.author) after.author else current.author,
         shelf = if (after.shelf != before.shelf) after.shelf else current.shelf,
-        copies = (current.copies + after.copies - before.copies).coerceAtLeast(1),
+        copies = (current.copies.toLong() + after.copies - before.copies).coerceIn(1, Int.MAX_VALUE.toLong()).toInt(),
         signed = if (after.signed != before.signed) after.signed else current.signed,
         publisher = if (after.publisher != before.publisher) after.publisher else current.publisher,
         year = if (after.year != before.year) after.year else current.year,
         isbn = if (after.isbn != before.isbn) after.isbn else current.isbn,
         note = if (after.note != before.note) after.note else current.note,
-        extra = if (after.extra != before.extra) after.extra else current.extra,
+        // cell by cell; when a column came or went meanwhile nobody knows which cell is meant, and the row keeps its own
+        extra = if (after.extra.size != before.extra.size || current.extra.size != before.extra.size) current.extra
+        else current.extra.mapIndexed { i, cell -> if (after.extra[i] != before.extra[i]) after.extra[i] else cell },
     )
 
     /** The row of [books] that adding [book] would raise the count of, or null when it would become a row of its own. */
@@ -261,7 +264,7 @@ object ChangeApplier {
 
     /** [row] with [incoming]'s copies counted, its empty fields filled and a note of its own put behind the row's. */
     fun folded(row: Book, incoming: Book): Book = row.copy(
-        copies = row.copies + incoming.copies,
+        copies = (row.copies.toLong() + incoming.copies).coerceAtMost(Int.MAX_VALUE.toLong()).toInt(), // a count below 1 would not read back
         shelf = row.shelf.ifBlank { incoming.shelf },
         publisher = row.publisher.ifBlank { incoming.publisher },
         year = row.year.ifBlank { incoming.year },

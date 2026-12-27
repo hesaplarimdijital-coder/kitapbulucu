@@ -142,8 +142,9 @@ object MergePlan {
         // 1) the same title, author and signed mark; among several rows of one book, the one on the same shelf
         settle { i, book -> if (book.shelf.isBlank()) null else free(byIdentity[ids[i]]).firstOrNull { sameShelf(current[it], book) } }
         settle { i, _ -> free(byIdentity[ids[i]]).firstOrNull() }
-        // 2) the same title and author, the signed mark differs, when unique
-        settle { i, book -> if (ids[i] in byIdentity) null else free(byTitleAuthor[titleAuthor(book)]).singleOrNull() }
+        // 2) the same title and author, the signed mark differs, when unique in the list and in the file
+        val rowsInFile = incoming.groupingBy(::titleAuthor).eachCount()
+        settle { i, book -> if (ids[i] in byIdentity || rowsInFile[titleAuthor(book)] != 1) null else free(byTitleAuthor[titleAuthor(book)]).singleOrNull() }
 
         // How many more copies of a book the whole file has than the whole list: a book standing on two
         // shelves is two rows here and may be one row with a count there. Never less than none.

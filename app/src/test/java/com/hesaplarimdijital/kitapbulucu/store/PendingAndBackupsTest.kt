@@ -8,11 +8,13 @@ import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
+import org.junit.Assert.fail
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
 import org.junit.runner.RunWith
 import java.io.File
+import java.io.IOException
 
 /** Needs Robolectric for org.json. */
 @RunWith(AndroidJUnit4::class)
@@ -157,6 +159,29 @@ class PendingAndBackupsTest {
         val made = backups.save(Owner.DAD, byteArrayOf(11), 1_600_000_000_000L)
         assertTrue(made.isFile)
         assertEquals(10, backups.list(Owner.DAD).size)
+    }
+
+    @Test
+    fun aBackupThatCouldNotBeWrittenPushesNoneOut() {
+        val folder = File(folder.root, "backups")
+        val backups = Backups(folder)
+        for (i in 1..10) backups.save(Owner.DAD, byteArrayOf(i.toByte()), 1_700_000_000_000L + i * 60_000L)
+        val kept = backups.list(Owner.DAD).map { it.file.name }
+        val full = Backups(folder) { file, bytes ->
+            file.writeBytes(bytes.copyOf(bytes.size / 2))
+            throw IOException("no space left")
+        }
+        repeat(12) {
+            try {
+                full.save(Owner.DAD, byteArrayOf(1, 2), 1_700_000_900_000L + it * 60_000L)
+                fail("saved")
+            } catch (e: IOException) {
+                // the caller writes nothing then
+            }
+        }
+        assertEquals(kept, backups.list(Owner.DAD).map { it.file.name })
+        backups.save(Owner.DAD, byteArrayOf(11), 1_700_005_000_000L)
+        assertEquals(kept.dropLast(1), backups.list(Owner.DAD).drop(1).map { it.file.name })
     }
 
     @Test

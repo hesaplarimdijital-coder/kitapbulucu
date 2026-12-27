@@ -20,6 +20,8 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
 import org.junit.runner.RunWith
+import java.io.File
+import java.io.IOException
 import kotlin.random.Random
 
 /**
@@ -37,9 +39,38 @@ class StoreCrashTest {
     /** The process dies here: nothing after this point runs. */
     private class Killed : Error()
 
-    private class Docs(private val inner: FakeDocuments, private val random: Random) : Documents by inner {
+    /**
+     * The app's own files (pending changes, note, backups) on a device that is full now and then, or while the
+     * app is killed. The cache is left out: with an old one the user may act on a list that is not the file's any more.
+     */
+    private class Disk(private val random: Random) {
+        var trouble = 0
+        /** The user's step is being recorded; what a killed app had not recorded yet cannot be asked of it afterwards. */
+        var recording = false
+        private var unrecorded = false
+        val mayKill get() = !recording && !unrecorded
+
+        fun write(file: File, bytes: ByteArray) {
+            val fails = random.nextInt(100) < trouble
+            val kills = fails && random.nextBoolean() && mayKill
+            val pending = file.name.startsWith("pending")
+            if (pending && recording) unrecorded = fails
+            if (pending && !fails) unrecorded = false
+            if (pending) recording = false
+            when {
+                !fails -> file.writeBytes(bytes)
+                random.nextInt(3) == 0 && kills -> file.writeBytes(bytes)
+                random.nextBoolean() -> file.writeBytes(bytes.copyOf(random.nextInt(bytes.size + 1)))
+            }
+            if (kills) throw Killed()
+            if (fails) throw IOException("no space left")
+        }
+    }
+
+    private class Docs(private val inner: FakeDocuments, private val random: Random, private val disk: Disk) : Documents by inner {
         /** How often, in a hundred, a call goes wrong; 0 when the trouble is over. */
         var trouble = 0
+        private fun kill(): Nothing = throw if (disk.mayKill) Killed() else DocumentException(DocumentFailure.IO, "lost the connection")
         private var failNextRead = false
         private fun wrong() = random.nextInt(100) < trouble
 
@@ -49,7 +80,7 @@ class StoreCrashTest {
                 throw DocumentException(DocumentFailure.IO, "read back failed")
             }
             if (wrong()) when (random.nextInt(3)) {
-                0 -> throw Killed()
+                0 -> kill()
                 1 -> throw DocumentException(DocumentFailure.IO, "offline")
                 else -> throw IllegalStateException("provider")
             }
@@ -62,8 +93,8 @@ class StoreCrashTest {
                 0 -> throw DocumentException(DocumentFailure.NO_PERMISSION, "view only")
                 1 -> { inner.bytes[uri] = ByteArray(0); throw DocumentException(DocumentFailure.IO, "no space left") }
                 2 -> { inner.bytes[uri] = bytes.copyOf(random.nextInt(bytes.size - 22)); throw DocumentException(DocumentFailure.IO, "lost the connection") }
-                3 -> { inner.bytes[uri] = bytes.copyOf(random.nextInt(bytes.size - 22)); throw Killed() }
-                4 -> { inner.bytes[uri] = bytes; throw Killed() }
+                3 -> { inner.bytes[uri] = bytes.copyOf(random.nextInt(bytes.size - 22)); kill() }
+                4 -> { inner.bytes[uri] = bytes; kill() }
                 5 -> { inner.bytes[uri] = bytes; throw DocumentException(DocumentFailure.IO, "close failed") }
                 else -> { inner.bytes[uri] = bytes; failNextRead = true }
             }
@@ -96,7 +127,8 @@ class StoreCrashTest {
 
     private fun run(seed: Int, othersSave: Boolean) {
         val random = Random(seed)
-        val docs = Docs(documents, random)
+        val disk = Disk(random)
+        val docs = Docs(documents, random, disk)
         val library = folder.root.resolve("library-$seed-$othersSave")
         val titles = listOf("Kar", "Deniz", "Harita", "Fener")
         // every row of a title stands on a shelf of its own, so that it never depends on the order of the rows which one an Add joins
@@ -119,9 +151,13 @@ class StoreCrashTest {
         val steps = ArrayList<Map<Pair<Owner, BookList>, List<Book>>>() // the model before each step that can be undone
 
         var alive = false
+        var escaped: Throwable? = null
         fun start() = LibraryStore(
-            links(), docs, LibraryCache(library), CoroutineScope(Dispatchers.Unconfined + CoroutineExceptionHandler { _, e -> if (e is Killed) alive = false else throw e }),
+            links(), docs, LibraryCache(library), CoroutineScope(Dispatchers.Unconfined + CoroutineExceptionHandler { _, e -> alive = false; if (e !is Killed) escaped = e }),
             io = Dispatchers.Unconfined, clock = { 1_700_000_000_000L },
+            pending = PendingChanges(library.resolve("pending.json"), disk::write),
+            backups = Backups(library.resolve("backups"), write = disk::write),
+            journal = WriteJournal(library, disk::write),
         ).also { alive = true; steps.clear(); it.start() }
 
         fun apply(changes: List<Change>) {
@@ -133,7 +169,8 @@ class StoreCrashTest {
 
         var store = start()
         repeat(14) { step ->
-            docs.trouble = 25
+            docs.trouble = 20
+            disk.trouble = 10
             while (!alive) { log.append(" restart"); store = start() }
             val owner = Owner.entries.random(random)
             val other = Owner.entries.first { it != owner }
@@ -155,6 +192,7 @@ class StoreCrashTest {
             log.append("\n$step $owner $action " + changes.map { c -> when (c) { is Change.Add -> "${c.owner}+${c.list}${brief(c.book)}"; is Change.Remove -> "${c.owner}-${c.list}${brief(c.before)}"; is Change.Edit -> "${c.owner}~${brief(c.before)}>${brief(c.after)}" } })
             if (changes.isNotEmpty()) {
                 val before = HashMap(model)
+                disk.recording = true
                 if (store.submitAll(changes, "$step")) {
                     apply(changes)
                     steps.add(before)
@@ -162,11 +200,13 @@ class StoreCrashTest {
             } else if (action >= 7 && store.canUndo && steps.isNotEmpty()) {
                 log.append(" undo")
                 model.putAll(steps.removeAt(steps.size - 1))
+                disk.recording = true
                 store.undo()
             } else {
                 store.refresh()
             }
             log.append("\n     DAD=${brief(read(Owner.DAD))} ME=${brief(read(Owner.ME))} pend=${store.pendingChanges(Owner.DAD).size},${store.pendingChanges(Owner.ME).size} alive=$alive")
+            disk.recording = false
             if (othersSave && random.nextInt(3) == 0) read(owner)?.let { lists ->
                 val theirs = Book("Baskasinin $step", owner.name)
                 others.getValue(owner).add(theirs)
@@ -174,7 +214,9 @@ class StoreCrashTest {
                 log.append(" saved by others")
             }
         }
+        assertEquals("$log", null, escaped)
         docs.trouble = 0
+        disk.trouble = 0
         if (!alive) store = start()
         store.refresh()
         store.refresh()
@@ -199,7 +241,7 @@ class StoreCrashTest {
     }
 
     private companion object {
-        /** Enough to find the usual mistakes in a few seconds; 5,000 of each passed when the journal was written. */
+        /** Enough to find the usual mistakes in a few seconds; 3,000 of each passed when the failures of the app's own files were added. */
         const val RUNS = 150
     }
 }

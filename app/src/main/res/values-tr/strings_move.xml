@@ -13,4 +13,6 @@
     <string name="move_unnamed_column">başlıksız</string>
     <string name="undo_moved_one">“%1$s” kitabından 1 adet taşındı</string>
     <string name="undo_moved_some">“%1$s” kitabından %2$d adet taşındı</string>
+    <string name="move_nothing_title">Bu satır taşınamaz</string>
+    <string name="move_nothing_text">Satırda kitap bilgisi yok; öteki listeye hiçbir şey eklenmezdi. Satır yerinde duruyor.</string>
 </resources>

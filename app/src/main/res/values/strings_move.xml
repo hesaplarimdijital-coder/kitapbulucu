@@ -13,4 +13,6 @@
     <string name="move_unnamed_column">untitled</string>
     <string name="undo_moved_one">One copy of “%1$s” moved</string>
     <string name="undo_moved_some">%2$d copies of “%1$s” moved</string>
+    <string name="move_nothing_title">This row cannot be moved</string>
+    <string name="move_nothing_text">It has no book in it, so nothing would arrive on the other list. The row stays where it is.</string>
 </resources>

@@ -24,6 +24,7 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
 import org.junit.runner.RunWith
+import java.io.IOException
 
 /**
  * The ways a file, a provider, another person or a second tap can come between the app and a safe
@@ -242,6 +243,15 @@ class StoreSafetyTest {
         val store = started(bytes)
         docs.afterRead = { meanwhile { store.chooseSheet(Owner.DAD, "İki") } }
         store.refresh()
+        assertEquals(listOf(beta), store.state(Owner.DAD).table!!.books)
+    }
+
+    @Test
+    fun aSheetChosenDuringAWriteIsNotWrittenInto() {
+        val store = started(XlsxWriter.write(listOf(BookTable(listOf(alfa)).toSheetSpec("Bir"), BookTable(listOf(beta)).toSheetSpec("İki"))))
+        docs.afterRead = { meanwhile { store.chooseSheet(Owner.DAD, "İki") } }
+        store.submit(Change.Add(Owner.DAD, gama)) // made to the list on "Bir"
+        assertEquals(listOf(listOf(alfa, gama), listOf(beta)), XlsxReader.read(docs.bytes.getValue(dadUri).inputStream()).sheets.map { BookTable.parse(it)!!.table.books })
         assertEquals(listOf(beta), store.state(Owner.DAD).table!!.books)
     }
 
@@ -473,7 +483,7 @@ class StoreSafetyTest {
 
     @Test
     fun aWriteEndsTheProblemsItReplaced() {
-        val store = started(rawSheet(listOf("Kitap Adı", "Yazar", "Adet"), listOf("Alfa", "Bir", "2 tane")))
+        val store = started(rawSheet(listOf("Kitap Adı", "Yazar", "Adet"), listOf("Alfa", "Bir", "iki tane")))
         assertEquals(1, store.state(Owner.DAD).problems.size)
         store.submit(Change.Add(Owner.DAD, gama))
         assertEquals(emptyList<BookTable.Problem>(), store.state(Owner.DAD).problems)
@@ -601,6 +611,37 @@ class StoreSafetyTest {
         assertEquals(listOf(alfa, beta, gama), fileBooks())
     }
 
+    /** The device was full when a written change was to be taken off the waiting list, had room again for the next write, and then the app was killed. */
+    @Test
+    fun aChangeTheWaitingListStillNamesIsNotMadeAgain() {
+        val twin = alfa.copy(shelf = "Z9", note = "ikinci")
+        put(Owner.DAD, workbook(beta))
+        put(Owner.ME, workbook(alfa, twin, beta, sheet = "Benim"))
+        docs.readOnly.add(dadUri)
+        val library = folder.root.resolve("library")
+        val atDeath = folder.root.resolve("at-death")
+        var full = false
+        val pending = PendingChanges(library.resolve("pending.json")) { file, bytes -> if (full) throw IOException("no space left") else file.writeBytes(bytes) }
+        val store = LibraryStore(links(), docs, cache(), CoroutineScope(Dispatchers.Unconfined), io = Dispatchers.Unconfined, clock = { now }, pending = pending)
+        store.start()
+        store.submitAll(moved(Owner.ME, beta, Owner.DAD), "taşı") // waits for my father's file all along
+        docs.afterWrite = { full = true }
+        store.submit(Change.Remove(Owner.ME, alfa))
+        assertEquals(listOf(twin, beta), fileBooks(meUri))
+        val before = docs.bytes.getValue(meUri)
+        store.submit(Change.Add(Owner.ME, gama))
+        assertTrue(before.contentEquals(docs.bytes.getValue(meUri))) // nothing is written while it cannot be noted what waits
+        assertEquals(WriteFailure.BACKUP, store.state(Owner.ME).writeFailure)
+        full = false
+        docs.afterWrite = { library.copyRecursively(atDeath) }
+        store.refresh()
+        assertEquals(listOf(twin, beta, gama), fileBooks(meUri))
+        library.deleteRecursively()
+        atDeath.copyRecursively(library)
+        store().start()
+        assertEquals(listOf(twin, beta, gama), fileBooks(meUri))
+    }
+
     @Test
     fun aWriteCutShortIsFinishedByTheNextOne() {
         val store = started(workbook(alfa, beta))
@@ -678,6 +719,21 @@ class StoreSafetyTest {
         assertEquals(5_002, fileBooks().size)
         assertEquals(0, store.pendingChanges(Owner.DAD).size)
         assertTrue("5,000 changes took $millis ms", millis < 5_000)
+    }
+
+    /** The copy arrived unseen, and the next try does not get far enough to find out: the list must not count it twice meanwhile. */
+    @Test
+    fun aChangeInTheFileAndStillWaitingShowsOnce() {
+        val store = started(workbook(alfa, beta))
+        docs.failReadBack = true
+        store.submit(Change.Add(Owner.DAD, alfa))
+        docs.readOnly.add(dadUri)
+        store.submit(Change.Add(Owner.DAD, gama))
+        assertEquals(WriteFailure.NO_PERMISSION, store.state(Owner.DAD).writeFailure)
+        assertEquals(listOf(alfa.copy(copies = 2), beta, gama), store.state(Owner.DAD).table!!.books)
+        docs.readOnly.clear()
+        store.refresh()
+        assertEquals(listOf(alfa.copy(copies = 2), beta, gama), fileBooks())
     }
 
     @Test

@@ -127,6 +127,17 @@ class BookActionsMoveTest {
     }
 
     @Test
+    fun aRowWithoutABookIsNotMovedAway() {
+        val divider = Book("", shelf = "B2")
+        open(dad = BookTable(listOf(sefil, divider)))
+        move(divider)
+        says("Bu satır taşınamaz")
+        click("Tamam")
+        assertEquals(listOf(sefil, divider), books(Owner.DAD))
+        assertEquals(emptyList<Book>(), books(Owner.ME))
+    }
+
+    @Test
     fun aBookAlreadyThereKeepsItsShelf() {
         val there = sefil.copy(shelf = "1B", copies = 1, note = "")
         open(mine = BookTable(listOf(there)))

@@ -95,6 +95,15 @@ class BookActions internal constructor(
         if (hasNoFile(target)) return
         // the same rule the store files it by: another edition gets a row of its own
         val arriving = book.copy(shelf = "", extra = fitExtra(owner, book, target).extra)
+        if (arriving.isBlank) {
+            // a row with nothing but a shelf, or a cell the other file has no column for: it would leave here and arrive nowhere
+            question = Question(
+                resources.getString(R.string.move_nothing_title),
+                resources.getString(R.string.move_nothing_text),
+                listOf(DialogAction(resources.getString(R.string.not_linked_ok), primary = true) {}),
+            )
+            return
+        }
         val there = ChangeApplier.foldsInto(store.state(target).table?.books.orEmpty(), arriving) != null
         val arrival = if (there) resources.getString(R.string.move_joins, inList(target)) else resources.getString(R.string.move_unshelved)
         askMove(owner, book, target, book.copy(shelf = ""), " $arrival")

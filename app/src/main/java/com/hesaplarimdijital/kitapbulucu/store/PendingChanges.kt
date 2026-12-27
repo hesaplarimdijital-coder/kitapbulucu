@@ -11,7 +11,7 @@ import java.io.IOException
  * closed before a write succeeds (ARCHITECTURE 7). The file is rewritten whole on every change;
  * it holds at most a handful of records.
  */
-class PendingChanges(private val file: File) {
+class PendingChanges(private val file: File, private val write: (File, ByteArray) -> Unit = File::writeBytes) {
     private val changes = ArrayList<Change>()
     private var loaded = false
 
@@ -99,27 +99,38 @@ class PendingChanges(private val file: File) {
     }
 
     /**
-     * Writes the file. On a full device the changes stay in memory and are written to their Excel file as
-     * usual; the older pending file stays as it was. False then.
+     * True when the file says what waits now; tries once more when it could not be written before. An older
+     * file names changes that are in their Excel file by now, so nothing more may be written there until then.
      */
-    private fun save(): Boolean = try {
-        write()
-        true
-    } catch (e: IOException) {
-        false
+    @Synchronized
+    fun onDisk(): Boolean {
+        ensureLoaded()
+        return saved || save()
+    }
+    private var saved = true
+
+    /** Writes the file. On a full device the changes stay in memory and the older file as it was; false then. */
+    private fun save(): Boolean {
+        saved = try {
+            writeAll()
+            true
+        } catch (e: IOException) {
+            false
+        }
+        return saved
     }
 
-    private fun write() {
+    private fun writeAll() {
         file.parentFile?.mkdirs()
         if (changes.isEmpty()) {
             file.delete()
             return
         }
-        val json = JSONObject().put("changes", JSONArray().apply { changes.forEach { put(ChangeJson.toJson(it)) } })
+        val json = JSONObject().put("changes", JSONArray().apply { changes.forEach { put(ChangeJson.toJson(it)) } }).toString().toByteArray()
         val temp = File(file.parentFile, file.name + ".tmp")
-        temp.writeText(json.toString())
+        write(temp, json)
         if (!temp.renameTo(file)) {
-            file.writeText(json.toString())
+            write(file, json)
             temp.delete()
         }
     }
