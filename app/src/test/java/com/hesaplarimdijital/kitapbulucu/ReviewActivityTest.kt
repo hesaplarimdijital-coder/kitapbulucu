@@ -34,8 +34,8 @@ import com.hesaplarimdijital.kitapbulucu.xlsx.XlsxWriter
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import org.junit.After
-import org.junit.Ignore
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -43,6 +43,9 @@ import org.junit.runner.RunWith
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 import java.io.File
+
+/** Title, author, shelf. */
+private const val SHELF_FIELD = 2
 
 /** Review of 1.5.0: keys through the real activity (DesktopKitRoot and all). */
 @RunWith(AndroidJUnit4::class)
@@ -128,13 +131,7 @@ class ReviewActivityTest {
         settle()
     }
 
-    /**
-     * Search, move one copy of the 3, then Ctrl+Z as the toast says. In 1.5.0 the first press empties
-     * the search box and only the second takes the move back.
-     */
-    @Ignore("R-U2: the first Ctrl+Z takes back the search text, not the change the toast names")
-    @Test
-    fun moveOneFromSearchThenCtrlZ() {
+    private fun moveOneFromSearch() {
         launch()
         field().performTextInput("zeytin")
         settle()
@@ -143,25 +140,110 @@ class ReviewActivityTest {
         click("Öteki listeye taşı")
         click("Birini taşı (2 kalır)")
         assertEquals(listOf("Mavi Defter×1", "Zeytin×1"), dads())
-        undoKey()
-        assertEquals(listOf("Kar Tanesi×1", "Zeytin×3", "Elma×1"), mine())
     }
 
-    /** What 1.5.0 does today: two presses bring the copy back. */
+    /** Search, move one copy of the 3, then Ctrl+Z as the toast says. */
     @Test
-    fun moveOneFromSearchThenCtrlZTwice() {
-        launch()
-        field().performTextInput("zeytin")
-        settle()
-        found()
-        click("Zeytin")
-        click("Öteki listeye taşı")
-        click("Birini taşı (2 kalır)")
-        undoKey()
-        assertEquals("", typed())
+    fun moveOneFromSearchThenCtrlZ() {
+        moveOneFromSearch()
         undoKey()
         assertEquals(listOf("Kar Tanesi×1", "Zeytin×3", "Elma×1"), mine())
         assertEquals(listOf("Mavi Defter×1"), dads())
+        assertEquals("the search stays", "zeytin", typed())
+        assertTrue(shows("Geri alındı: “Zeytin” kitabından 1 adet taşındı"))
+    }
+
+    /** The first press takes back the move, the second (no offer any more) the search text, and never a second change. */
+    @Test
+    fun moveOneFromSearchThenCtrlZTwice() {
+        moveOneFromSearch()
+        undoKey()
+        undoKey()
+        assertEquals("", typed())
+        assertEquals(listOf("Kar Tanesi×1", "Zeytin×3", "Elma×1"), mine())
+        assertEquals(listOf("Mavi Defter×1"), dads())
+    }
+
+    /** Typing in the search after the move: the key is the field's again. */
+    @Test
+    fun moveOneFromSearchTypeThenCtrlZ() {
+        moveOneFromSearch()
+        field().performTextInput("x")
+        settle()
+        undoKey()
+        assertTrue("typing taken back: ${typed()}", typed() != "zeytinx")
+        assertEquals(listOf("Mavi Defter×1", "Zeytin×1"), dads())
+    }
+
+    /** The toast has gone: the field has the key, the move stays. */
+    @Test
+    fun moveOneFromSearchThenCtrlZAfterTheToast() {
+        moveOneFromSearch()
+        compose.mainClock.advanceTimeBy(20_000)
+        settle()
+        assertFalse(shows("“Zeytin” kitabından 1 adet taşındı"))
+        undoKey()
+        assertEquals("", typed())
+        assertEquals(listOf("Mavi Defter×1", "Zeytin×1"), dads())
+    }
+
+    private fun addABook() {
+        launch()
+        press(KeyEvent.KEYCODE_N, ctrl)
+        field().performTextInput("Yeni Kitap")
+        settle()
+        click("Kaydet")
+        assertTrue("Yeni Kitap×1" in mine())
+        assertEquals("the form is empty again", "", typed())
+    }
+
+    /** The add form empties its own fields after "Kaydet": that is not typing. */
+    @Test
+    fun addThenCtrlZAtOnce() {
+        addABook()
+        undoKey()
+        assertFalse("Yeni Kitap×1" in mine())
+        assertTrue(shows("Geri alındı: “Yeni Kitap” eklendi"))
+        assertEquals("the title does not come back into the form", "", typed())
+    }
+
+    /** The next title is being typed: Ctrl+Z is for the typo, the book added a moment ago stays. */
+    @Test
+    fun addTypeThenCtrlZ() {
+        addABook()
+        field().performTextInput("Y")
+        field().performTextInput("a")
+        settle()
+        assertTrue("the toast is still up", shows("“Yeni Kitap” eklendi"))
+        undoKey()
+        assertTrue("typing taken back: ${typed()}", typed() != "Ya")
+        assertTrue("Yeni Kitap×1" in mine())
+    }
+
+    /** Another shelf for the next book, chosen from the field's own list (↓): the user's edit, as typing is. */
+    @Test
+    fun addChooseAShelfThenCtrlZ() {
+        addABook()
+        compose.onAllNodes(hasSetTextAction())[SHELF_FIELD].performClick()
+        settle()
+        press(KeyEvent.KEYCODE_DPAD_DOWN)
+        click("B4")
+        assertEquals("B4", shelf())
+        assertTrue("the toast is still up", shows("“Yeni Kitap” eklendi"))
+        undoKey()
+        assertTrue("Yeni Kitap×1" in mine())
+    }
+
+    private fun shelf() = compose.onAllNodes(hasSetTextAction())[SHELF_FIELD].fetchSemanticsNode().config.getOrNull(SemanticsProperties.EditableText)?.text
+
+    /** On the phone no toast is up over the add form, so a keyboard's Ctrl+Z does not take back the book. */
+    @Test
+    @Config(qualifiers = "tr-w411dp-h891dp-hdpi")
+    fun addOnThePhoneThenCtrlZ() {
+        addABook()
+        assertFalse(shows("“Yeni Kitap” eklendi"))
+        undoKey()
+        assertTrue("Yeni Kitap×1" in mine())
     }
 
     /** Table: three deleted, Ctrl+Z. */
