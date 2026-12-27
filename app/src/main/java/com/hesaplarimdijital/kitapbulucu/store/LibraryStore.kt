@@ -25,6 +25,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -469,15 +470,27 @@ class LibraryStore(
         }
     }
 
-    /** Both lists in one workbook with Babam and Benim sheets (S-25); the app never reads it back. */
+    /**
+     * Both lists in one workbook with MKE and Barış sheets (S-25); the app never reads it as a list. The
+     * file picker may have outlived the app, so linked lists not read yet are waited for. False when one
+     * of them cannot be read (no empty sheet for a list that has books) or the file does not hold the sheets.
+     */
     fun exportTo(uri: Uri, onResult: (Boolean) -> Unit = {}) {
-        val sheets = Owner.entries.map { owner -> (state(owner).table ?: BookTable(emptyList())).toSheetSpec(owner.exportSheet) }
         scope.launch {
+            fun unread() = Owner.entries.filter { links.link(it) != null && state(it).table == null }
+            if (unread().isNotEmpty()) {
+                refreshNow()
+                // a pass was running already: until it has read or given up on each of them
+                states.first { unread().all { owner -> state(owner).status == LoadStatus.FAILED } }
+                if (unread().isNotEmpty()) return@launch onResult(false)
+            }
+            val sheets = Owner.entries.map { owner -> (state(owner).table ?: BookTable(emptyList())).toSheetSpec(owner.exportSheet) }
             val ok = withContext(io) {
                 try {
-                    documents.writeBytes(uri, XlsxWriter.write(sheets))
-                    true
-                } catch (e: DocumentException) {
+                    val bytes = XlsxWriter.write(sheets)
+                    documents.writeBytes(uri, bytes)
+                    documents.readBytes(uri).contentEquals(bytes)
+                } catch (e: Exception) {
                     false
                 }
             }

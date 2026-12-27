@@ -401,7 +401,6 @@ class StoreSafetyTest {
 
     // ------------------------------------------------------------------ export and notices
 
-    @Ignore("fix-store stage B: S-20")
     @Test
     fun anExportWaitsForTheLists() {
         put(Owner.DAD, workbook(alfa))
@@ -414,7 +413,6 @@ class StoreSafetyTest {
         assertEquals(listOf(alfa), fileBooks(target))
     }
 
-    @Ignore("fix-store stage B: S-20")
     @Test
     fun aListThatCannotBeReadIsNotExportedAsEmpty() {
         put(Owner.DAD, workbook(alfa))
