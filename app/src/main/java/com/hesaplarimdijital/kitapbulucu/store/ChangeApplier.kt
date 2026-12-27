@@ -238,7 +238,9 @@ object ChangeApplier {
         year = if (after.year != before.year) after.year else current.year,
         isbn = if (after.isbn != before.isbn) after.isbn else current.isbn,
         note = if (after.note != before.note) after.note else current.note,
-        extra = if (after.extra != before.extra) after.extra else current.extra,
+        // cell by cell; when a column came or went meanwhile nobody knows which cell is meant, and the row keeps its own
+        extra = if (after.extra.size != before.extra.size || current.extra.size != before.extra.size) current.extra
+        else current.extra.mapIndexed { i, cell -> if (after.extra[i] != before.extra[i]) after.extra[i] else cell },
     )
 
     /** The row of [books] that adding [book] would raise the count of, or null when it would become a row of its own. */

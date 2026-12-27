@@ -92,7 +92,6 @@ class ReviewStoreTest {
     // ------------------------------------------------------------------ an undo that carries cells of the file's own columns
 
     /** A move fills the empty "Dil" of the row it joins; afterwards somebody adds a column in Excel; then "Geri al". */
-    @Ignore("R-2")
     @Test
     fun undoingAMoveAfterAColumnWasAddedDoesNotBlockTheList() {
         val store = started(workbook(alfa.copy(extra = listOf("")), beta.copy(extra = listOf("en")), extra = listOf("Dil")), workbook(alfa.copy(shelf = "", extra = listOf("tr")), sheet = "Benim", extra = listOf("Dil")))
@@ -110,7 +109,6 @@ class ReviewStoreTest {
     }
 
     /** The same undo, but somebody typed something into another column of that row meanwhile. */
-    @Ignore("R-2")
     @Test
     fun undoingAMoveLeavesWhatOthersTypedIntoAnotherColumn() {
         val columns = listOf("Dil", "Fiyat")
@@ -159,7 +157,6 @@ class ReviewStoreTest {
     }
 
     /** The columns of this row were filled by someone else after the move: the same undo, through a restart, with only an unnamed column gone. */
-    @Ignore("R-2")
     @Test
     fun undoingAMoveAfterAColumnLeftTheFileDoesNotBlockTheList() {
         val store = started(workbook(alfa.copy(extra = listOf("")), extra = listOf("Dil")), workbook(alfa.copy(shelf = "", extra = listOf("tr")), sheet = "Benim", extra = listOf("Dil")))
