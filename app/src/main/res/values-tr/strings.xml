@@ -161,7 +161,7 @@
     <string name="add_exists">Bu kitap zaten %1$s: %2$s.</string>
     <string name="add_exists_shelf">Raf %1$s</string>
     <string name="add_exists_no_shelf">rafı yazılmamış</string>
-    <string name="add_one_more">Bir kopya daha ekle</string>
+    <string name="add_one_more">Bir tane daha ekle</string>
     <string name="add_cancel">Vazgeç</string>
     <string name="add_other_confirm">Bu kitabı %1$s ekliyorsunuz; o liste öteki kişinin. Eklensin mi?</string>
     <string name="add_confirm">Evet, ekle</string>
@@ -179,8 +179,8 @@
     <string name="action_cancel">Vazgeç</string>
     <string name="delete_title">“%1$s” silinsin mi?</string>
     <string name="delete_text">Kitap %1$s silinir. Yedek alınır; Geri al ile geri gelir.</string>
-    <string name="delete_one_copy">Bir kopyayı sil (%1$d kalır)</string>
-    <string name="delete_all">%1$d kopyanın hepsini sil</string>
+    <string name="delete_one_copy">Birini sil (%1$d kalır)</string>
+    <string name="delete_all">Hepsini sil (%1$d)</string>
     <string name="delete_confirm">Sil</string>
     <string name="other_list_warning">Bu %1$s, yine de değiştirilsin mi?</string>
     <string name="move_title">“%1$s” taşınsın mı?</string>
@@ -189,7 +189,7 @@
     <string name="from_dad">MKE\'nin listesinden</string>
     <string name="from_me">Barış\'ın listesinden</string>
     <string name="undo_deleted">“%1$s” silindi</string>
-    <string name="undo_one_copy">“%1$s” kitabının bir kopyası silindi</string>
+    <string name="undo_one_copy">“%1$s” kitabından 1 adet silindi</string>
     <string name="undo_edited">“%1$s” değiştirildi</string>
     <string name="undo_moved">“%1$s” taşındı</string>
     <string name="undo_added">“%1$s” eklendi</string>

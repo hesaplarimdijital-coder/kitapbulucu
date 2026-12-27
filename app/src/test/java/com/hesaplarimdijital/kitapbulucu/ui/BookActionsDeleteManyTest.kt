@@ -83,7 +83,7 @@ class BookActionsDeleteManyTest {
         delete(Owner.ME, books.take(4))
         says("4 kitap silinsin mi?")
         says("“Sefil Fenerciler”, “Çatıdaki Rasathane”, “Mavi Defter” ve 1 kitap daha Barış'ın listesinden silinir.")
-        says("Birden çok kopyası olan kitapların bütün kopyaları silinir.")
+        says("Adedi 1'den fazla olan kitaplar bütün adetleriyle silinir.")
         silentAbout("yine de değiştirilsin mi")
         click("Sil")
         assertEquals(listOf("Kar Tanesi"), titles(Owner.ME))
@@ -100,7 +100,7 @@ class BookActionsDeleteManyTest {
         delete(Owner.DAD, books.subList(1, 3))
         says("“Çatıdaki Rasathane” ve “Mavi Defter” MKE'nin listesinden silinir.")
         says("Bu MKE'nin listesi, yine de değiştirilsin mi?")
-        silentAbout("kopya")
+        silentAbout("adetleriyle")
         click("Vazgeç")
         assertEquals(books.size, titles(Owner.DAD).size)
         assertEquals(null, store.lastStep.value)
@@ -122,6 +122,6 @@ class BookActionsDeleteManyTest {
         open()
         delete(Owner.ME, books.take(1))
         says("“Sefil Fenerciler” silinsin mi?")
-        says("Bir kopyayı sil (2 kalır)")
+        says("Birini sil (2 kalır)")
     }
 }

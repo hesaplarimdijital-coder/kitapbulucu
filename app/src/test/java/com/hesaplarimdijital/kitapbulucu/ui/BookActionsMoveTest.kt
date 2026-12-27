@@ -85,13 +85,13 @@ class BookActionsMoveTest {
         open()
         move(sefil)
         says("“Sefil Fenerciler” taşınsın mı?")
-        says("MKE'nin listesinde bu kitaptan 3 kopya var.")
+        says("MKE'nin listesinde bu kitaptan 3 adet var.")
         says("Yeni listede rafı boş gelir")
         says("Bu MKE'nin listesi, yine de değiştirilsin mi?")
-        click("Bir kopyayı taşı (2 kalır)")
+        click("Birini taşı (2 kalır)")
         assertEquals(listOf(sefil.copy(copies = 1, shelf = "")), books(Owner.ME))
         assertEquals(listOf(sefil.copy(copies = 2), single), books(Owner.DAD))
-        assertEquals("“Sefil Fenerciler” kitabının bir kopyası taşındı", store.lastStep.value!!.label)
+        assertEquals("“Sefil Fenerciler” kitabından 1 adet taşındı", store.lastStep.value!!.label)
         compose.runOnUiThread { store.undo() }
         assertEquals(emptyList<Book>(), books(Owner.ME))
         assertEquals(listOf(sefil, single), books(Owner.DAD))
@@ -101,7 +101,7 @@ class BookActionsMoveTest {
     fun allCopiesMove() {
         open()
         move(sefil)
-        click("3 kopyanın hepsini taşı")
+        click("Hepsini taşı (3)")
         assertEquals(listOf(sefil.copy(shelf = "")), books(Owner.ME))
         assertEquals(listOf(single), books(Owner.DAD))
         assertEquals("“Sefil Fenerciler” taşındı", store.lastStep.value!!.label)
@@ -111,7 +111,7 @@ class BookActionsMoveTest {
     fun aSingleCopyIsAskedAsBefore() {
         open()
         move(single)
-        silentAbout("kopya")
+        silentAbout("adet var")
         click("Taşı")
         assertEquals(listOf(single.copy(shelf = "")), books(Owner.ME))
         assertEquals(listOf(sefil), books(Owner.DAD))
@@ -133,7 +133,7 @@ class BookActionsMoveTest {
         move(sefil)
         says("Bu kitap Barış'ın listesinde zaten var")
         silentAbout("rafı boş gelir")
-        click("Bir kopyayı taşı (2 kalır)")
+        click("Birini taşı (2 kalır)")
         assertEquals(listOf(there.copy(copies = 2, note = "Eski baskı")), books(Owner.ME)) // what the row did not say comes along
     }
 
@@ -144,7 +144,7 @@ class BookActionsMoveTest {
         save(sefil, edited)
         assertFalse(saved)
         silentAbout("rafı boş gelir")
-        click("Bir kopyayı taşı (2 kalır)")
+        click("Birini taşı (2 kalır)")
         assertTrue(saved)
         assertEquals(listOf(edited.copy(copies = 1)), books(Owner.ME)) // the shelf the form showed
         assertEquals(listOf(sefil.copy(copies = 2), single), books(Owner.DAD)) // the old row, not the edited one
@@ -154,12 +154,12 @@ class BookActionsMoveTest {
     fun theFormMovesAsManyAsWereTyped() {
         open()
         save(sefil, sefil.copy(copies = 2, shelf = "3C"))
-        silentAbout("kopyanın hepsini")
+        silentAbout("Hepsini taşı")
         click("Taşı")
         assertTrue(saved)
         assertEquals(listOf(sefil.copy(copies = 2, shelf = "3C")), books(Owner.ME))
         assertEquals(listOf(sefil.copy(copies = 1), single), books(Owner.DAD))
-        assertEquals("“Sefil Fenerciler” kitabının 2 kopyası taşındı", store.lastStep.value!!.label)
+        assertEquals("“Sefil Fenerciler” kitabından 2 adet taşındı", store.lastStep.value!!.label)
     }
 
     @Test
@@ -177,7 +177,7 @@ class BookActionsMoveTest {
         open(dad = BookTable(listOf(priced), listOf("Fiyat", "Dil")), mine = BookTable(listOf(single.copy(extra = listOf("en"))), listOf("Dil")))
         move(priced)
         says("Yeni listede “Fiyat” sütunu yok; hepsini taşırsanız oradaki bilgi taşınmaz.")
-        click("3 kopyanın hepsini taşı")
+        click("Hepsini taşı (3)")
         assertEquals(priced.copy(shelf = "", extra = listOf("tr")), books(Owner.ME)[1])
         assertEquals(0, store.pendingChanges(Owner.ME).size + store.pendingChanges(Owner.DAD).size) // both files were written
         compose.runOnUiThread { store.undo() }

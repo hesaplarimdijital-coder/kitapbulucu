@@ -162,7 +162,7 @@
     <string name="add_exists">This book is already %1$s: %2$s.</string>
     <string name="add_exists_shelf">shelf %1$s</string>
     <string name="add_exists_no_shelf">no shelf</string>
-    <string name="add_one_more">Add one more copy</string>
+    <string name="add_one_more">Add one more</string>
     <string name="add_cancel">Cancel</string>
     <string name="add_other_confirm">You are adding this book %1$s, which belongs to the other person. Add it?</string>
     <string name="add_confirm">Yes, add</string>
@@ -180,8 +180,8 @@
     <string name="action_cancel">Cancel</string>
     <string name="delete_title">Delete “%1$s”?</string>
     <string name="delete_text">It is removed from %1$s. A backup is kept, and Undo brings it back.</string>
-    <string name="delete_one_copy">Delete one copy (%1$d left)</string>
-    <string name="delete_all">Delete all %1$d copies</string>
+    <string name="delete_one_copy">Delete one (%1$d left)</string>
+    <string name="delete_all">Delete all (%1$d)</string>
     <string name="delete_confirm">Delete</string>
     <string name="other_list_warning">This is %1$s. Change it anyway?</string>
     <string name="move_title">Move “%1$s”?</string>

@@ -77,10 +77,10 @@ class DialogKeysTest {
         app.type("Deniz Yalın", 1)
         val copies = app.books().sumOf { it.copies }
         send(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_ENTER)
-        assertTrue(app.shows("Bir kopya daha ekle"))
+        assertTrue(app.shows("Bir tane daha ekle"))
         repeat(3) { send(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_ENTER, repeat = it + 1) }
         send(KeyEvent.ACTION_UP, KeyEvent.KEYCODE_ENTER)
-        assertTrue("still asking", app.shows("Bir kopya daha ekle"))
+        assertTrue("still asking", app.shows("Bir tane daha ekle"))
         assertEquals(copies, app.books().sumOf { it.copies })
         // a new press answers
         send(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_ENTER)

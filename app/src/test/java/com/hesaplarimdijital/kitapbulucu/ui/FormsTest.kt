@@ -427,15 +427,15 @@ class FormsTest {
         app.field().performTextInput("Kalem 001")
         compose.onAllNodes(hasSetTextAction())[1].performTextInput("Deniz Yalın")
         app.key(Key.Enter)
-        assertTrue(app.shows("Bir kopya daha ekle"))
+        assertTrue(app.shows("Bir tane daha ekle"))
         // Esc goes back to the form, and another title is checked on its own
         app.key(Key.Escape)
-        assertFalse(app.shows("Bir kopya daha ekle"))
+        assertFalse(app.shows("Bir tane daha ekle"))
         assertNotNull(app.forms.open)
         app.field().performTextClearance()
         app.field().performTextInput("Kalem 002")
         app.key(Key.Enter)
-        assertTrue("the new title is asked about", app.shows("Kalem 002") && app.shows("Bir kopya daha ekle"))
+        assertTrue("the new title is asked about", app.shows("Kalem 002") && app.shows("Bir tane daha ekle"))
         val before = app.books().sumOf { it.copies }
         app.key(Key.Enter)
         assertEquals(before + 1, app.books().sumOf { it.copies })
@@ -626,7 +626,7 @@ class FormsTest {
         app.click("Vazgeç")
         ask("Kalem 005", "Deniz Yalın", "C9")
         assertTrue(app.shows("Bu kitap Barış'ın listesinde, B1 rafında da var; ayrı satır olarak eklenir."))
-        app.click("Bir kopya daha ekle")
+        app.click("Bir tane daha ekle")
         assertEquals(listOf("B1" to 3, "C9" to 1), app.books().filter { it.title == "Kalem 005" }.map { it.shelf to it.copies })
     }
 

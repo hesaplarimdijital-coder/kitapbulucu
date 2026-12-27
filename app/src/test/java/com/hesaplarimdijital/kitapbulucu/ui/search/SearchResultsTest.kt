@@ -234,7 +234,7 @@ class SearchResultsTest {
         repeat(5) { app.press(KeyEvent.KEYCODE_TAB) }
         assertEquals("Sil", app.focus())
         app.press(KeyEvent.KEYCODE_ENTER)
-        compose.onNodeWithText("2 kopyanın hepsini sil").performClick()
+        compose.onNodeWithText("Hepsini sil (2)").performClick()
         app.settle()
         assertTrue("deleted", app.store.state(Owner.ME).table!!.books.none { it.title == "Uzun Raflı Roman" })
         assertEquals("field", app.focus())
