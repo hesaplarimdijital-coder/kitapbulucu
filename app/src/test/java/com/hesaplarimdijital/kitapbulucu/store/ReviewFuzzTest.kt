@@ -17,7 +17,6 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
-import org.junit.Ignore
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
@@ -154,7 +153,6 @@ class ReviewFuzzTest {
     private fun escaped(book: Book) = book.toString().map { if (it.code in 32..126) it.toString() else "\\u%04x".format(it.code) }.joinToString("")
 
     /** Merging a file twice changes nothing the second time, and the first time no row and no copy of the list goes. */
-    @Ignore("R-8")
     @Test
     fun aMergeKeepsEverythingAndIsDoneOnce() {
         val failures = ArrayList<String>()

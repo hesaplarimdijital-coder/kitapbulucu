@@ -349,7 +349,6 @@ class ReviewStoreTest {
     }
 
     /** The list has one signed copy; the father's file has the book, unsigned, on two shelves. The same file is merged twice. */
-    @Ignore("R-8")
     @Test
     fun mergingTheSameFileTwiceAddsNothingTheSecondTime() {
         val file = BookTable(listOf(Book("Kar", "Yazar", "A1", 3), Book("Kar", "Yazar", "B2", 3)))
