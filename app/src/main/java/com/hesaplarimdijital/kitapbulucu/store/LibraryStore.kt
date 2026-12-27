@@ -19,6 +19,7 @@ import com.hesaplarimdijital.kitapbulucu.xlsx.SpreadsheetReader
 import com.hesaplarimdijital.kitapbulucu.xlsx.Workbook
 import com.hesaplarimdijital.kitapbulucu.xlsx.XlsxReader
 import com.hesaplarimdijital.kitapbulucu.xlsx.XlsxWriter
+import com.hesaplarimdijital.kitapbulucu.xlsx.XmlText
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -1034,17 +1035,20 @@ class LibraryStore(
             return name.startsWith("~$") || "çakışan kopya" in lower || "conflicted copy" in lower || "çakisan kopya" in lower
         }
 
-        /** Text fields trimmed and squeezed, as a read would deliver them. */
+        /** Text fields without what a file cannot carry, trimmed and squeezed: as a read would deliver them. */
         fun tidy(book: Book): Book = book.copy(
-            title = TurkishText.squeeze(book.title),
-            author = TurkishText.squeeze(book.author),
-            shelf = TurkishText.squeeze(book.shelf),
+            title = tidy(book.title),
+            author = tidy(book.author),
+            shelf = tidy(book.shelf),
             copies = book.copies.coerceAtLeast(1),
-            publisher = TurkishText.squeeze(book.publisher),
-            year = TurkishText.squeeze(book.year),
-            isbn = TurkishText.squeeze(book.isbn),
-            note = TurkishText.squeeze(book.note),
+            publisher = tidy(book.publisher),
+            year = tidy(book.year),
+            isbn = tidy(book.isbn),
+            note = tidy(book.note),
+            extra = book.extra.map(XmlText::writable),
         )
+
+        private fun tidy(text: String): String = TurkishText.squeeze(XmlText.writable(text))
 
         /** [table] without the unnamed columns that hold nothing any more: a read does not see them, so the check would not either. */
         private fun withoutEmptyColumns(table: BookTable): BookTable {

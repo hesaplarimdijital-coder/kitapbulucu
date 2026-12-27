@@ -5,6 +5,7 @@ import android.net.Uri
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.hesaplarimdijital.kitapbulucu.model.Book
+import com.hesaplarimdijital.kitapbulucu.model.BookList
 import com.hesaplarimdijital.kitapbulucu.model.BookTable
 import com.hesaplarimdijital.kitapbulucu.model.Owner
 import com.hesaplarimdijital.kitapbulucu.model.Wishes
@@ -317,13 +318,24 @@ class StoreSafetyTest {
         assertEquals(0, store.pendingChanges(Owner.ME).size)
     }
 
-    @Ignore("fix-store stage B: S-14")
     @Test
     fun aPastedControlCharacterDoesNotBlockTheList() {
         val store = started(workbook(alfa))
         store.submit(Change.Add(Owner.DAD, Book("Yapış\u0002tırma \uD83D", "PDF\u0000", note = "\uFFFEnot")))
         assertNull(store.state(Owner.DAD).writeFailure)
         assertEquals(listOf(alfa, Book("Yapıştırma", "PDF", note = "not")), fileBooks())
+        store.submit(Change.Add(Owner.DAD, Book("Sayfa\u000C", "Yeni\u0007"), list = BookList.WISHES))
+        assertNull(store.state(Owner.DAD).writeFailure)
+        assertEquals(listOf(Book("Sayfa", "Yeni")), store.state(Owner.DAD).wishes!!.books)
+    }
+
+    @Test
+    fun aCharacterThatBlockedAnOlderVersionGoesWithTheUpdate() {
+        val pending = folder.root.resolve("library/pending.json")
+        PendingChanges(pending).add(Change.Add(Owner.DAD, Book("Yapış\u0002tırma", "PDF")))
+        val store = started(workbook(alfa))
+        assertNull(store.state(Owner.DAD).writeFailure)
+        assertEquals(listOf(alfa, Book("Yapıştırma", "PDF")), fileBooks())
     }
 
     @Ignore("fix-store stage B: S-14")

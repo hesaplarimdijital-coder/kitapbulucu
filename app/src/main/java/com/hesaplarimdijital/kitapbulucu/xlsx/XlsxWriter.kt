@@ -227,19 +227,30 @@ object XmlText {
                 ch == '\r' -> sb.append("&#13;")
                 ch == '\t' || ch == '\n' -> sb.append(ch)
                 ch == '_' && EXCEL_ESCAPE.matchesAt(text, i) -> sb.append("_x005F_")
-                ch < ' ' || ch == '￾' || ch == '￿' -> Unit
-                Character.isHighSurrogate(ch) -> {
-                    if (i + 1 < text.length && Character.isLowSurrogate(text[i + 1])) {
-                        sb.append(ch).append(text[i + 1])
-                        i++
-                    }
-                }
-                Character.isLowSurrogate(ch) -> Unit // a lone half of a pair
+                !isWritable(text, i) -> Unit
                 else -> sb.append(ch)
             }
             i++
         }
         return sb.toString()
+    }
+
+    /**
+     * [text] without the characters a file cannot carry (control characters and halves of a pair, as
+     * pasted from a PDF), so that what is kept in memory is what reads back.
+     */
+    fun writable(text: String): String =
+        if (text.indices.all { isWritable(text, it) }) text else text.filterIndexed { i, _ -> isWritable(text, i) }
+
+    private fun isWritable(text: String, i: Int): Boolean {
+        val ch = text[i]
+        return when {
+            ch == '\t' || ch == '\n' || ch == '\r' -> true
+            ch < ' ' || ch == '\uFFFE' || ch == '\uFFFF' -> false
+            Character.isHighSurrogate(ch) -> i + 1 < text.length && Character.isLowSurrogate(text[i + 1])
+            Character.isLowSurrogate(ch) -> i > 0 && Character.isHighSurrogate(text[i - 1])
+            else -> true
+        }
     }
 
     /**
