@@ -206,7 +206,6 @@ class StoreSafetyTest {
         assertTrue(store.submit(Change.Remove(Owner.DAD, alfa))) // one list at a time is fine
     }
 
-    @Ignore("fix-store stage B: S-17")
     @Test
     fun aFileChosenDuringAReadIsNotForgotten() {
         val right = Uri.parse("content://test/Dogru.xlsx")
@@ -221,6 +220,39 @@ class StoreSafetyTest {
         assertEquals("Dogru.xlsx", links().link(Owner.DAD)!!.displayName)
         assertEquals(listOf(beta), store.state(Owner.DAD).table!!.books)
         assertNull(store.updated.value) // another file, not a changed one
+    }
+
+    @Test
+    fun aSheetChosenDuringAReadIsShown() {
+        val bytes = XlsxWriter.write(listOf(BookTable(listOf(alfa)).toSheetSpec("Bir"), BookTable(listOf(beta)).toSheetSpec("İki")))
+        val store = started(bytes)
+        docs.afterRead = { meanwhile { store.chooseSheet(Owner.DAD, "İki") } }
+        store.refresh()
+        assertEquals(listOf(beta), store.state(Owner.DAD).table!!.books)
+    }
+
+    @Test
+    fun aFileChosenDuringAWriteGetsNeitherTheOldListNorTheChange() {
+        val right = Uri.parse("content://test/Dogru.xlsx")
+        docs.bytes[right] = workbook(beta)
+        val store = started(workbook(alfa))
+        docs.afterWrite = { meanwhile { store.relink(Owner.DAD, right, null) } }
+        store.submit(Change.Add(Owner.DAD, gama))
+        assertEquals(listOf(alfa, gama), fileBooks()) // the write had already gone to the first file
+        assertEquals(listOf(beta), fileBooks(right))
+        assertEquals(listOf(beta), store.state(Owner.DAD).table!!.books)
+        assertEquals(0, store.state(Owner.DAD).pendingChanges)
+        assertEquals(listOf(beta), BookTable.parse(XlsxReader.read(cache().load(Owner.DAD)!!.bytes.inputStream()).sheets.single())!!.table.books)
+    }
+
+    @Test
+    fun anUnlinkedListStaysUnlinkedWhenAReadComesBack() {
+        val store = started(workbook(alfa))
+        docs.bytes[dadUri] = workbook(alfa, beta)
+        docs.afterRead = { meanwhile { store.unlink(Owner.DAD) } }
+        store.refresh()
+        assertEquals(LoadStatus.NOT_LINKED, store.state(Owner.DAD).status)
+        assertNull(cache().load(Owner.DAD))
     }
 
     // ------------------------------------------------------------------ unexpected errors

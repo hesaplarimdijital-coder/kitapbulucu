@@ -69,6 +69,8 @@ class LibraryStore(
 
     /** Hash of the bytes behind each shown table. */
     private val hashes = HashMap<Owner, String>()
+    /** Goes up when a list gets another file, sheet or mapping: a read or write begun before that is about the old one. */
+    private val linkVersions = HashMap<Owner, Int>()
     /** The table as the file (or its cached copy) holds it, before pending changes. */
     private val baseTables = HashMap<Owner, BookTable?>()
     /** The to-buy list of the same read, before pending changes. */
@@ -357,9 +359,9 @@ class LibraryStore(
         links.setSheetName(owner, null)
         links.setMapping(owner, null)
         forgetSteps(owner)
+        linkChanged(owner)
         _previews.value = _previews.value - owner
         cache.clear(owner)
-        hashes.remove(owner)
         baseTables.remove(owner)
         baseWishes.remove(owner)
         update(LibraryState(owner, LoadStatus.LOADING, displayName = displayName, pendingChanges = pending.forOwner(owner).size))
@@ -367,14 +369,22 @@ class LibraryStore(
         return true
     }
 
+    /** The next read parses the file even when its bytes are the known ones, and what is under way does not count any more. */
+    private fun linkChanged(owner: Owner) {
+        hashes.remove(owner)
+        linkVersions[owner] = linkVersion(owner) + 1
+    }
+
+    private fun linkVersion(owner: Owner): Int = linkVersions[owner] ?: 0
+
     private fun isOtherList(owner: Owner, uri: Uri): Boolean = Owner.entries.any { it != owner && links.link(it)?.uri == uri }
 
     fun unlink(owner: Owner) {
         links.clear(owner)
         forgetSteps(owner)
+        linkChanged(owner)
         _previews.value = _previews.value - owner
         cache.clear(owner)
-        hashes.remove(owner)
         baseTables.remove(owner)
         baseWishes.remove(owner)
         update(LibraryState.notLinked(owner).copy(pendingChanges = pending.forOwner(owner).size))
@@ -384,13 +394,13 @@ class LibraryStore(
     fun chooseSheet(owner: Owner, sheetName: String?) {
         if (sheetName != links.sheetName(owner)) forgetSteps(owner)
         links.setSheetName(owner, sheetName)
-        hashes.remove(owner) // forces a parse of the chosen sheet
+        linkChanged(owner)
         refresh()
     }
 
     fun setMapping(owner: Owner, mapping: ColumnMapping?) {
         links.setMapping(owner, mapping)
-        hashes.remove(owner)
+        linkChanged(owner)
         refresh()
     }
 
@@ -514,12 +524,16 @@ class LibraryStore(
     private suspend fun loadCache() {
         for (owner in Owner.entries) {
             val link = links.link(owner) ?: continue
+            val version = linkVersion(owner)
             val entry = withContext(io) { cache.load(owner) }
+            if (linkVersion(owner) != version) continue
             if (entry == null) {
                 update(LibraryState(owner, LoadStatus.LOADING, displayName = link.displayName, pendingChanges = pending.forOwner(owner).size))
                 continue
             }
-            when (val parsed = withContext(io) { parse(owner, entry.bytes, entry.meta.displayName ?: link.displayName) }) {
+            val parsed = withContext(io) { parse(owner, entry.bytes, entry.meta.displayName ?: link.displayName) }
+            if (linkVersion(owner) != version) continue
+            when (parsed) {
                 is Parsed.Ok -> {
                     hashes[owner] = entry.meta.hash
                     setPreview(owner, parsed.preview)
@@ -588,6 +602,7 @@ class LibraryStore(
         if (!quietPass || before.table == null) update(before.copy(status = LoadStatus.LOADING, displayName = before.displayName ?: link.displayName))
         val knownHash = hashes[owner]
         val hadRows = hadRows(owner)
+        val version = linkVersion(owner)
         val outcome = withContext(io) {
             try {
                 fetch(owner, link, knownHash, hadRows)
@@ -595,6 +610,7 @@ class LibraryStore(
                 Fetched.Failed(LoadFailure.IO)
             }
         }
+        if (linkVersion(owner) != version) return // another file was chosen meanwhile; the pass that follows reads it
         val now = clock()
         when (outcome) {
             is Fetched.Failed -> update(state(owner).copy(status = LoadStatus.FAILED, failure = outcome.failure))
@@ -623,7 +639,6 @@ class LibraryStore(
                     val displayName = outcome.info?.displayName ?: current.displayName ?: link.displayName
                     hashes[owner] = outcome.hash
                     if (displayName != link.displayName && displayName != null) links.set(owner, link.uri, displayName)
-                    withContext(io) { cache.save(owner, outcome.bytes, LibraryCache.Meta(outcome.hash, now, changedAt, outcome.info?.lastModified, displayName)) }
                     // new bytes that hold the same books (saved again unchanged) are not worth a note
                     val sameBooks = sameRows(baseTables[owner], parsed.table) && sameRows(baseWishes[owner], parsed.wishes.table)
                     if (knownHash != null && !sameBooks) announceUpdate(owner, now)
@@ -636,9 +651,16 @@ class LibraryStore(
                             wishes = shownWishes(owner), wishesBlocked = parsed.wishes.blocked,
                         ),
                     )
+                    saveCopy(owner, version, outcome.bytes, LibraryCache.Meta(outcome.hash, now, changedAt, outcome.info?.lastModified, displayName))
                 }
             }
         }
+    }
+
+    /** Keeps the cached copy, last of all so that the screens never wait for it; a copy of a file no longer linked goes again. */
+    private suspend fun saveCopy(owner: Owner, version: Int, bytes: ByteArray, meta: LibraryCache.Meta) {
+        withContext(io) { cache.save(owner, bytes, meta) }
+        if (linkVersion(owner) != version) cache.clear(owner)
     }
 
     private sealed class Fetched {
@@ -777,12 +799,19 @@ class LibraryStore(
         update(before.copy(status = LoadStatus.LOADING, displayName = before.displayName ?: link.displayName, pendingChanges = pending.forOwner(owner).size))
         val now = clock()
         val hadRows = hadRows(owner)
+        val version = linkVersion(owner)
         val outcome = withContext(io) {
             try {
                 commit(owner, link, changes, now, hadRows)
             } catch (e: RuntimeException) {
                 Written.Failed(WriteFailure.CANNOT_WRITE)
             }
+        }
+        if (linkVersion(owner) != version) {
+            // another file was chosen meanwhile: what this write brought in is done, the rest is about the new file
+            if (outcome is Written.Ok) pending.remove(outcome.landed.map { it.id })
+            refreshShown(owner)
+            return true
         }
         when (outcome) {
             is Written.Failed -> {
@@ -809,7 +838,6 @@ class LibraryStore(
                 val current = state(owner)
                 val displayName = outcome.info?.displayName ?: current.displayName ?: link.displayName
                 hashes[owner] = outcome.hash
-                withContext(io) { cache.save(owner, outcome.bytes, LibraryCache.Meta(outcome.hash, now, now, outcome.info?.lastModified, displayName)) }
                 setPreview(owner, outcome.parsed.preview)
                 setBase(owner, outcome.table, outcome.wishes)
                 update(
@@ -822,6 +850,7 @@ class LibraryStore(
                 )
                 if (outcome.surprises.isNotEmpty()) notice(StoreNotice.ChangesLanded(owner, outcome.surprises))
                 if (outcome.otherSheets.isNotEmpty() && otherSheetsWarned.add(owner)) notice(StoreNotice.OtherSheetsKept(owner, outcome.otherSheets))
+                saveCopy(owner, version, outcome.bytes, LibraryCache.Meta(outcome.hash, now, now, outcome.info?.lastModified, displayName))
             }
         }
         return true
