@@ -15,6 +15,14 @@ class PendingChanges(private val file: File) {
     private val changes = ArrayList<Change>()
     private var loaded = false
 
+    /** True when the file of an earlier run could not be read: changes that were waiting in it are not in their Excel file. */
+    val unreadable: Boolean
+        @Synchronized get() {
+            ensureLoaded()
+            return setAside
+        }
+    private var setAside = false
+
     @Synchronized
     fun all(): List<Change> {
         ensureLoaded()
@@ -83,6 +91,7 @@ class PendingChanges(private val file: File) {
             drop(skipped) // a record that cannot be read will never be written: what waits for it must not go either
         } catch (e: Exception) {
             // an unreadable pending file is kept aside rather than silently dropped
+            setAside = true
             file.renameTo(File(file.parentFile, file.name + ".bozuk-" + System.currentTimeMillis()))
         }
     }

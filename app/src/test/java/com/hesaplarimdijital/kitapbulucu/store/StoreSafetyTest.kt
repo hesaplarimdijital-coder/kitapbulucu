@@ -425,13 +425,21 @@ class StoreSafetyTest {
         assertNull(docs.bytes[target])
     }
 
-    @Ignore("fix-store stage B: S-25")
     @Test
     fun aWriteEndsTheProblemsItReplaced() {
         val store = started(rawSheet(listOf("Kitap Adı", "Yazar", "Adet"), listOf("Alfa", "Bir", "2 tane")))
         assertEquals(1, store.state(Owner.DAD).problems.size)
         store.submit(Change.Add(Owner.DAD, gama))
         assertEquals(emptyList<BookTable.Problem>(), store.state(Owner.DAD).problems)
+    }
+
+    @Test
+    fun anUnreadableListOfWaitingChangesIsSaidOnce() {
+        put(Owner.DAD, workbook(alfa))
+        folder.root.resolve("library").mkdirs()
+        folder.root.resolve("library/pending.json").writeText("{bozuk")
+        assertEquals(listOf(StoreNotice.PendingUnreadable), store().also { it.start() }.notices.value)
+        assertEquals(emptyList<StoreNotice>(), store().also { it.start() }.notices.value)
     }
 
     // ------------------------------------------------------------------ the same book in two rows

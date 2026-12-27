@@ -116,6 +116,7 @@ class LibraryStore(
 
     /** Cached copies first, then the files. */
     fun start() {
+        if (pending.unreadable) notice(StoreNotice.PendingUnreadable)
         scope.launch {
             loadCache()
             refreshNow()
@@ -856,7 +857,8 @@ class LibraryStore(
                 update(
                     LibraryState(
                         owner, LoadStatus.READY, shown(owner), fromCache = false, displayName = displayName, readAt = now,
-                        updatedAt = now, problems = outcome.parsed.problems, sheetNames = outcome.parsed.sheetNames,
+                        updatedAt = now, problems = emptyList(), // the cells were written as the app understood them
+                        sheetNames = outcome.parsed.sheetNames,
                         pendingChanges = pending.forOwner(owner).size, writeFailure = null,
                         wishes = shownWishes(owner), wishesBlocked = outcome.parsed.wishes.blocked,
                     ),

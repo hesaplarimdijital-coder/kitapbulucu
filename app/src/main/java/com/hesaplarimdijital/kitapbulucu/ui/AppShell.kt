@@ -534,6 +534,14 @@ private fun LibraryNotices(store: LibraryStore, picker: FilePicker, onMap: (Owne
                             actionLabel = understood,
                             onAction = { store.dismiss(notice) },
                         )
+                        StoreNotice.PendingUnreadable -> StatusBanner(
+                            tone = BannerTone.Error,
+                            title = stringResource(R.string.notice_pending_unreadable_title),
+                            text = stringResource(R.string.notice_pending_unreadable_text),
+                            modifier = noticeWidth,
+                            actionLabel = understood,
+                            onAction = { store.dismiss(notice) },
+                        )
                         is StoreNotice.OtherSheetsKept -> StatusBanner(
                             tone = BannerTone.Warning,
                             title = stringResource(R.string.notice_other_sheets_title, LibraryTexts.listName(resources, notice.owner)),

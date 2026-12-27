@@ -92,6 +92,9 @@ sealed class StoreNotice {
     /** Before the first write ever: Excel's colours and formats are not kept. */
     object FirstWrite : StoreNotice()
 
+    /** Changes that waited to be written could not be read back at the start; the user has to look at what is missing. */
+    object PendingUnreadable : StoreNotice()
+
     /** The workbook has other filled sheets; they were carried along as plain text. */
     data class OtherSheetsKept(val owner: Owner, val names: List<String>) : StoreNotice()
 
