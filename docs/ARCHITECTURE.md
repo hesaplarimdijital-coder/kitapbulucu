@@ -124,6 +124,16 @@ Ayarlar `SharedPreferences` içinde: kim olduğum, dosya URI'leri, sütun eşlem
 
 Ad ve yazar düzeltmesi (1.2.0): `store/TitleCaseFix` iki liste için `Change.Edit` üretir, tek `submitAll` (tek geri alma adımı, liste başına bir güvenli yazma, önce yedek). `ChangeApplier.Rows` ilk silmeye kadar kimliğe göre konum dizini tutar; binlerce düzeltme doğrusal kalır.
 
+- Uygulandı (yazma güvenliği, 1.5.0):
+  - **Yazma notu** (`store.WriteJournal`, uygulama klasöründe `writing-<kişi>.json` + önceki ve yeni baytlar): belgeye dokunmadan hemen önce konur, değişiklikler `pending.json`'dan düşünce silinir; konamazsa yazılmaz. Satırın kimliği olmadığı için "değişiklik dosyada mı" diye satır aranmaz, yazma tanınır. Sonraki yazmada not duruyorsa belgenin özeti yeni baytlarınkiyse değişiklikler yazılmıştır, bir daha uygulanmaz; eski baytlarınkiyse yazılmamıştır; belge boşsa, yeni baytların başıysa ya da bozuk `.xlsx` ise yarım kalan kendi yazmamızdır, eski baytlardan yeniden başlanır; başka bir şeyse biri araya kaydetmiştir ve her kitap yazma öncesi/amaçlanan/şimdiki satırlarına göre değerlendirilir (kuşkuda "yazılmadı": iki kez sayılan kopya görünür, kaybolan görünmez). Kapanma ve hata anlarını `StoreCrashTest` rastgele dener.
+  - Kitap okunmuş bir dosya 0 bayt gelirse yeni liste değil bozuk dosya sayılır (iki sayfa için de); hiç kitap okunmamış boş belge eskisi gibi ilk yazışta başlık alır.
+  - Yazmadan hemen önce belge bir kez daha okunur; arada değişmişse baştan başlanır (en çok 3 kez).
+  - Yazılamayan ama dokunulmamış dosya yine okunur: başkasının değişikliği görünür. Bekleyen taşıma yalnızca o kitabın sonraki değişikliklerini bekletir, listenin gerisini değil.
+  - Okuma/yazma ve yedek geri yükleme aynı kilitle (`Mutex`) sıraya girer; geri yüklemeden önce şimdiki dosya yedeklenemezse geri yüklenmez.
+  - Dosya, sayfa ya da eşleme değişince (`linkVersions`) süren okuma ve yazmanın getirdiği atılır. Aynı dosya iki listeye birden bağlanamaz. Yedek geri yükleme, başka dosya ya da başka sayfa o listenin geri alma geçmişini siler.
+  - Hiç yazılmamış adım geri alınınca ters değişiklik eklenmez, bekleyenlerden düşer.
+  - Adı kalmayan ve içi boşalan sütun dosyadan çıkar. Dosyanın taşıyamayacağı denetim karakterleri kaydederken atılır.
+
 ## 8. Dosya erişimi (SAF) ve Sprint 1 spike'ı
 
 - Birincil yol: iki dosyayı tek tek seçmek (`ACTION_OPEN_DOCUMENT`, kalıcı okuma+yazma izni). Dosya yoksa `ACTION_CREATE_DOCUMENT` ile oluşturulur.
