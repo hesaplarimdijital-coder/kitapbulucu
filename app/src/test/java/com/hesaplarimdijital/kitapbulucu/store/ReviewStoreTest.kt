@@ -147,7 +147,6 @@ class ReviewStoreTest {
         assertEquals("write=${restarted.state(Owner.ME).writeFailure}", listOf(beta, gama), file(meUri).books)
     }
 
-    @Ignore("R-13")
     @Test
     fun aHugeCountDoesNotBlockTheList() {
         val store = started(workbook(beta))

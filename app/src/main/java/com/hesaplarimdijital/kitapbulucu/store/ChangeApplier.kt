@@ -232,7 +232,7 @@ object ChangeApplier {
         title = if (after.title != before.title) after.title else current.title,
         author = if (after.author != before.author) after.author else current.author,
         shelf = if (after.shelf != before.shelf) after.shelf else current.shelf,
-        copies = (current.copies + after.copies - before.copies).coerceAtLeast(1),
+        copies = (current.copies.toLong() + after.copies - before.copies).coerceIn(1, Int.MAX_VALUE.toLong()).toInt(),
         signed = if (after.signed != before.signed) after.signed else current.signed,
         publisher = if (after.publisher != before.publisher) after.publisher else current.publisher,
         year = if (after.year != before.year) after.year else current.year,
@@ -264,7 +264,7 @@ object ChangeApplier {
 
     /** [row] with [incoming]'s copies counted, its empty fields filled and a note of its own put behind the row's. */
     fun folded(row: Book, incoming: Book): Book = row.copy(
-        copies = row.copies + incoming.copies,
+        copies = (row.copies.toLong() + incoming.copies).coerceAtMost(Int.MAX_VALUE.toLong()).toInt(), // a count below 1 would not read back
         shelf = row.shelf.ifBlank { incoming.shelf },
         publisher = row.publisher.ifBlank { incoming.publisher },
         year = row.year.ifBlank { incoming.year },
