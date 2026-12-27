@@ -2,18 +2,25 @@
 
 Karar (22.10.2026): arayüzde listeler MKE ve Barış adıyla görünür; dosyalar (`Babam.xlsx`, `Benim.xlsx`), sayfa adı ve iç adlar Babam/Benim olarak kalır.
 
-Son güncelleme: 14.11.2026, sürüm 1.4.2, kit 2.9.0 (Release açıldı; etiket `2a6c41a7e7`, S-41 ve S-42 içinde).
+Son güncelleme: 27.12.2026, sürüm 1.5.0, kit 2.9.0 (Release açık; etiket `2a6c41a7e7`).
 
 ## Şu an
 
-- Uygulama: Kitap Bulucu, paket `com.hesaplarimdijital.kitapbulucu`, sürüm 1.4.2. Depo: `hesaplarimdijital-coder/kitapbulucu` (herkese açık). Kit deposu `hesaplarimdijital-coder/desktop-kit` (push yetkisi var; etiket gönderilemez).
+- Uygulama: Kitap Bulucu, paket `com.hesaplarimdijital.kitapbulucu`, sürüm 1.5.0. Depo: `hesaplarimdijital-coder/kitapbulucu` (herkese açık). Kit deposu `hesaplarimdijital-coder/desktop-kit` (push yetkisi var; etiket gönderilemez).
+- **1.5.0 (27.12.2026)**, kullanıcının üç isteği tek oturumda (BACKLOG S-43…S-46, K-09):
+  - Taşıma: Adet 1'den büyükse biri taşınır ("Birini taşı" / "Hepsini taşı"); taşınan kitap rafsız gelir; `Change.waitFor` her değişiklikte (`store/BookMove.kt`).
+  - Alınacaklar sayfası: kişinin dosyasında `Alınacaklar` adlı ikinci sayfa (`model/Wishes.kt`, `Change.list`, `LibraryState.wishes`), ekran `ui/wishes/`; "Aldım" kitabı kütüphaneye geçirir; Ara'dan "Alınacaklara ekle".
+  - Baştan aşağı inceleme: beş denetim (saklama/Excel, mantık, tablet/DeX, telefon, metinler) 108 bulgu çıkardı; düzeltilenler S-45 (veri güvenliği, arama, birleştirme) ve S-46'da (arayüz, metinler). Yapılmayanlar BACKLOG "1.5.0'da bilerek yapılmayanlar"da.
+  - Yeni parçalar: `store/WriteJournal.kt` (her yazma önce cihaza not edilir), `ui/FormHost.kt` (açık ve yarım formlar), `ui/library/TableMarks.kt` + `TableInput.kt` (tablonun tuşları), `tools/dev/setup_local_build.sh` (yerel derleme).
+  - Testler 344'ten 755'e, başvuru görüntüleri 85'ten 145'e çıktı; hepsi yerelde çalıştırıldı (ekran görüntüleri CI ile birebir). Gerçek cihazda ve Drive'da hiçbir şey denenmedi.
 - Sprint 0–6 bitti (kullanıcı "bitene kadar durma, ara mesaj verme" dedi; [F] işler S-23 ve S-27 de Opus ile yapıldı). Açık kalanlar yalnızca kullanıcı denemeleri.
-- Uygulama: kurulum, arama, kitap ekleme (Kütüphane'de "+" ve Ctrl+N), silme/düzenleme/taşıma, geri alma, kütüphane tablosu, raflar ve raf doldurma, Excel birleştirme (Ctrl+Shift+O, Ayarlar), yedekten geri yükleme, bekleyen değişiklikler, tek Excel olarak dışa aktarma, Ctrl+O.
-- APK: `ci/apk` dalında `kitapbulucu.apk`; `ornek/` altında örnek dosyalar. Ekran görüntüleri `ci/screenshots`; başvuru görüntüleri `app/src/test/screenshots/` (85 görüntü).
+- Uygulama: kurulum, arama, kitap ekleme (Kütüphane'de "+" ve Ctrl+N), silme/düzenleme/taşıma, geri alma, kütüphane tablosu, raflar ve raf doldurma, alınacaklar (Ctrl+Shift+N), Excel birleştirme (Ctrl+Shift+O, Ayarlar), yedekten geri yükleme, bekleyen değişiklikler, tek Excel olarak dışa aktarma, Ctrl+O.
+- APK: `ci/apk` dalında `kitapbulucu.apk`; `ornek/` altında örnek dosyalar. Ekran görüntüleri `ci/screenshots`; başvuru görüntüleri `app/src/test/screenshots/` (145 görüntü).
 - Kod haritası: `xlsx/`, `model/`, `text/` (TurkishText, Fold, Cleaning), `search/`, `importing/MergePlan`, `store/` (… LibraryStore: restore, exportTo, backupBookCount, mergeDecisions), `ui/` (AppShell, AppShortcuts, Controls + CheckRow, DataSection, BookActions, FilePicker, LibraryTexts, setup/, search/, add/, library/, shelves/, importing/, theme/), `App.kt`.
 - K-01 bitti; K-02 bitti (kit 0.1.2: `type` kancası, klavye açıkken alt çubuk gizli, `DenseTable` çoklu seçim). Kit 0.2.0'dan beri tablet/DeX'te +1 sp'yi kabuk veriyor (`largeWindowTextStep`); kabuk dışındaki ekranlar `LargeWindowText` ile aynı boyutta. `AppFonts.type` kitin temel boyutlarıdır (testler kullanır).
 - Raflar (S-33…S-35): `store/ShelfCatalog` (cihazda `files/library/shelves.json`, kişi başına), Raflar ekranında Yeni raf / Adını değiştir / Rafı sil / Kitap ekle; Kütüphane'de "Rafa koy…" bir ya da birçok kitap (Ctrl/Shift, dokunmatikte "Seç").
 - Çalışma biçimi: sprint yok; Opus orkestratör, işler alt ajanlarla (CLAUDE.md). Aynı depoda paralel ajanlar ayrı klonlarda çalışır (`git clone /home/claude/kitapbulucu …`), yeni metinler ayrı `strings_*.xml` dosyalarına yazılır.
+- 27.12.2026 oturumu (kullanıcı öyle istedi): orkestratör ve danışman Fable; işleri Opus (taşıma, saklama, mantık, tablo, kabuk, arama, Alınacaklar) ve Sonnet (telefon ve metin denetimi, raflar, metinler) ajanları yaptı, takıldıklarında orkestratöre sordular. Sıra: önce yalnızca okuyan denetimler (her bulgu başarısız bir testle), sonra dosya sahipliği ayrılmış düzeltme ajanları (denetçi kendi bulgusunu düzeltti), en sonda işi görmemiş iki bağımsız gözden geçirme. Derleme ve testler yerelde, aynı anda tek derleme.
 - Kit 0.2.0 (kullanıcı 23.10.2026'da yayımladı): telefonda küçük çubuklar ve kaydırınca gizlenen alt çubuk, chip filtreler, `DetailTransition` (açık raf), öngörülü geri, Android hareketleri. JitPack 0.2.0 etiketini derledi; commit sabitlemesi kalktı.
 - Telefon arayüzü (S-36, S-37): `ui/TouchControls.kt` (liste, FAB, alt sayfa, seçim) ve `ui/PhoneLayout.kt` (alt eylem çubuğu, telefon başlığı, boş durumlar). İki dosyada telefon algılama ayrı (`isCompactLayout()` ve `isPhone()`); ileride birleştirilebilir. DeX görüntüleri değişmedi.
 - 1.2.0 (29.10.2026): alt sayfa parmakla çekilip kapanır (`AppSheet`, DeskMotion); yazar/yayınevi önerileri (`model/Suggestions.kt`, `ui/SuggestField.kt`); Ayarlar'da tek seferlik "Ad ve yazarları düzelt" (`text/TitleCase.kt`, `store/TitleCaseFix.kt`; tamamı büyük harfli hücreler, TDK'ya göre ve/ile/mı küçük, kısaltmalar ve Roma rakamları büyük; tek geri alma adımı). İmza: gizli değer yoksa CI anahtarı Actions önbelleğinde tutar (ARCHITECTURE 13).
@@ -27,6 +34,14 @@ Son güncelleme: 14.11.2026, sürüm 1.4.2, kit 2.9.0 (Release açıldı; etiket
 - Telefon düzeni (kit 2.x): içerik pencerenin tamamını kaplar; `AppShell` üst çubuğun boşluğunu verir, listeler (Ara, Kütüphane, Raflar, Ayarlar) alttaki boşluğu kendisi ekleyip cam çubuğun altından akar, formlar `AppShell`'den alt boşluk alır; yüzen düğme kitin `ShellPrimaryAction`'ı (çubukların üstünde; listelerin sonu ona göre boşluk alır). Satırlar `listAppear` ile yalnızca öteki listeye geçince gelir. `FormField` ve aramanın kutusu `keepsKeyboardOpen()` taşır.
 
 ## Kullanıcıdan beklenenler
+
+1.5.0 için (27.12.2026):
+- Kararlara bakması (itiraz ederse değişir): taşınan kitabın yeni listeye rafsız gelmesi; "Hepsini taşı"nın ikinci düğme olarak durması; Alınacaklar'ın Excel dosyasında ikinci sayfa olması; telefonda Ayarlar'ın "Daha fazla" sekmesine girmesi; Excel birleştirmenin benzer adları artık sorması (daha çok soru).
+- Önce dosyaların bir kopyasıyla güvenlik denemesi: kitap ekleyip uygulamayı hemen kapatıp açmak (kitap bir kez, Adet 1); uçak kipinde birkaç ekleme-silme yapıp kapatmak, çevrimiçi açmak; Excel'de aynı dosyayı düzenlerken uygulamada kaydetmek; bütün listeyle bir kitap ekleyip yazma süresine bakmak.
+- Tablette ve telefonda 1.5.0 kontrol listesi (son mesajda); iki cihazı da güncellemek (babanın cihazı 1.4.2'de kalırsa düzeltmeler orada geçerli olmaz).
+- Kit için K-09 (BACKLOG): düzeltmek isterse kit deposunda yapılır, Release gerekir.
+
+Önceki sürümlerden kalanlar:
 
 - Windows sürümü (W-01) kullanıcının desktop-kit 1.0.0 çalışmasının bitmesini bekliyor; bitince haber verecek. Kararlar BACKLOG W-01'de.
 
@@ -47,6 +62,17 @@ Son güncelleme: 14.11.2026, sürüm 1.4.2, kit 2.9.0 (Release açıldı; etiket
 
 ## Kararlar
 
+1.5.0 (27.12.2026; kullanıcı "biri taşınsın" ve "Alınacaklar sayfası" dedi, ayrıntılar orkestratörün kararıdır ve kullanıcıya bildirildi):
+- Taşıma bir adet taşır; "Hepsini taşı" ikinci düğmedir; taşınan kitap rafsız gelir. Düzenleme formunda adet düşürülüp "Kimin" değiştirilirse o kadar adet taşınır.
+- Alınacaklar kişinin kendi Excel dosyasında `Alınacaklar` sayfasındadır (cihazda değil): iki cihazda aynı liste, yedekli, Excel'de görünür. Raf listesinin cihazda durması kararı (15.10.2026) değişmedi.
+- Aynı kitabın başka raftaki ya da başka baskıdaki kopyası ayrı satırdır; "Bir tane daha ekle" yalnızca uyuşan satırın adedini artırır.
+- Birleştirmede gelen dosya imza işaretini kaldıramaz, adedi düşüremez; yazım hatası sanılan eşleşmeler sorulur.
+- Aramada Türkçe harfli sorgu Türkçe harfsiz yazılmış kitabı da bulur (alt sırada).
+- Pencerelerde Enter asıl düğmedir ("Sil" dahil); birden çok seçenek varsa asıl düğme az zararlı olandır ("Birini sil", "Birini taşı").
+- Yazılmış bir form sormadan kapanmaz; başka ekrana geçilince form saklanır, o form yeniden açılınca geri gelir.
+
+Öncekiler:
+
 - Tekrar eden satırlar tek satır; sayı `Adet` sütununda. İmzalı kopya ayrı satır; `İmzalı` sütununda `Evet`, ithaf Not'ta.
 - Excel biçimi genel olarak onaylı ama kesin değil; kullanıcı sonradan değişiklik isteyebilir.
 - Büyük harfler, yazar adı yazımları ve yazar sütunundaki yayınevi adları olduğu gibi kalır.
@@ -62,6 +88,10 @@ Son güncelleme: 14.11.2026, sürüm 1.4.2, kit 2.9.0 (Release açıldı; etiket
 - Aynı kitap iki listede de varsa Ara ekranında tek kartta iki satır ("Babam · Raf C2", "Benim · Raf 1B").
 
 ## Riskler
+
+- 1.5.0'ın yazma yolu (yazma notu `WriteJournal`, yazmadan hemen önce ikinci okuma, katlama kuralı, Alınacaklar sayfası) yalnızca sahte dosya sağlayıcısıyla, rastgele kesinti testleriyle denendi; Drive'da ve gerçek 7.000 satırlık dosyada denenmedi. Her kayıt artık belgeyi bir kez daha okur ve cihaza iki kopya yazar; tablette süresi ölçülmedi.
+- Excel birleştirme benzer adları artık sorar; babanın gerçek dosyasıyla kaç soru çıkacağı bilinmiyor. Yanıtlar hatırlanır.
+- 1.5.0'da hiçbir şey gerçek cihazda denenmedi: DeX'te fare tıklamasından sonra tablonun tuşları, Samsung klavyesinin eylem tuşu, geri hareketi, "Daha fazla" sekmesi.
 
 - minSdk 34: Android 13 ve öncesi cihazlar 1.3.0'ı kuramaz. Tablet ve Galaxy S24 etkilenmez; babanın cihazının Android sürümü bilinmiyor, sorulmalı.
 
@@ -88,6 +118,10 @@ Fable işini (S-15) öne alıp Opus işlerini arkaya toplamak model değişikli�
 
 Kullanıcı durmadan bitirmemi isteyince hikâyeleri ikişer üçer toplayıp CI'a göndermek iyi işledi (üç gönderim, üçü de ilk seferde yeşil); büyük birleştirmenin hızını en baştan testle ölçmek kare zamanlı bir döngüyü yakalattı.
 
+## 1.5.0 retro
+
+Denetçiden her bulguyu başarısız bir testle istemek ve düzeltmeyi aynı ajana vermek işe yaradı: test düzeltmenin kabul ölçütü oldu, 108 bulgunun tartışması kısa sürdü. Dosya sahipliğini baştan dağıtınca dokuz dalın birleştirmesinde tek çakışma çıktı. Yerel derleme CI turlarını sıfıra indirdi; bellek için aynı anda tek derleme gerekti.
+
 ## Devam mesajı
 
-`CLAUDE.md, docs/STATE.md ve docs/BACKLOG.md dosyalarını oku; önce 1.4.2 (kit 2.9.0) telefon ve tablet deneme sonuçlarını ve babanın telefonunun Android sürümünü sor, sonra geri bildirimleri ajanlarla tek seferde yap.`
+`CLAUDE.md, docs/STATE.md ve docs/BACKLOG.md dosyalarını oku; önce 1.5.0'ın tablet ve telefon deneme sonuçlarını, kopya dosyalarla güvenlik denemesini ve onay bekleyen kararları (STATE "Kullanıcıdan beklenenler") sor, sonra geri bildirimleri ajanlarla tek seferde yap.`

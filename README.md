@@ -34,9 +34,11 @@ Yeni sürüm aynı yoldan kurulur; ayarlar, dosya bağlantıları ve yedekler ka
 ## Kullanım
 
 - **Ara** (Ctrl+K): adın ya da yazarın bir parçasını yazın. Türkçe harfler, şapka ve küçük yazım hataları sorun değil; sözcük sırası önemsiz.
-- **Kütüphane**: bütün liste tablo hâlinde; sütun başlığına tıklayınca sıralanır. Sağ tık ya da uzun basış: düzenle, sil, taşı, rafa koy, raftaki öteki kitaplar. Seçili satırda F2 düzenler, Del siler. "+" yeni kitap ekler (Ctrl+N).
+- **Kütüphane**: bütün liste tablo hâlinde; sütun başlığına tıklayınca sıralanır. Sağ tık ya da uzun basış: düzenle, sil, taşı, rafa koy, raftaki öteki kitaplar. Seçili satırda Enter ya da F2 düzenler, Del siler; Shift ya da Ctrl ile birkaç kitap seçilip birlikte silinir ya da rafa konur. "+" yeni kitap ekler (Ctrl+N).
+- **Taşı**: kitabı öteki listeye geçirir. Kitaptan birden fazla varsa yalnızca biri taşınır ("Hepsini taşı" da seçilebilir); taşınan kitap yeni listeye rafsız gelir.
 - **Raflar**: raf raf kitaplar. "Yeni raf" ile raf oluşturun (raf listesi yalnızca bu cihazda durur); rafı açıp "Kitap ekle" ile kitapları arayıp art arda o rafa koyun. Raf adı değiştirilebilir, boş raf silinebilir.
-- **Geri al** (Ctrl+Z): son değişiklikleri birer birer geri alır.
+- **Alınacaklar**: almak istediğiniz kitaplar (Ctrl+Shift+N yeni kayıt). Kitap bir kütüphanede zaten varsa yanında kimde, hangi rafta olduğu yazar. "Aldım" kitabı kütüphanenize geçirir. Ara'da bulunamayan kitap "Alınacaklara ekle" ile listeye yazılır.
+- **Geri al** (Ctrl+Z): son değişiklikleri birer birer geri alır; telefonda Ayarlar → Yedek ve aktarma → "Son işlemi geri al".
 - **Ayarlar → Yedek ve aktarma**: başka bir Excel'i birleştirme (Ctrl+Shift+O), iki listeyi tek Excel olarak dışa aktarma, bekleyen değişiklikler, yedekten geri yükleme.
 - F5 iki dosyayı yeniden okur; Ctrl+O kendi listenizin dosyasını yeniden seçtirir; Ctrl+/ bütün kısayolları gösterir.
 
@@ -44,12 +46,14 @@ Yeni sürüm aynı yoldan kurulur; ayarlar, dosya bağlantıları ve yedekler ka
 
 Sütunlar: Kitap Adı, Yazar, Raf, Adet, İmzalı, Yayınevi, Yıl, ISBN, Not. Sütunlar adlarından bulunur; sırası ve fazladan sütunlar sorun değildir, tanınmayan sütunlar silinmez. `.xlsx` ve `.csv` okunur; eski `.xls` dosyasını Excel'de ".xlsx olarak kaydet" deyip yeniden seçin.
 
+Alınacaklar listesi aynı dosyada `Alınacaklar` adlı ikinci sayfada durur (Kitap Adı, Yazar, Yayınevi, Not); liste boşken sayfa yazılmaz. Bu sayfa `.csv` dosyada tutulamaz.
+
 ## Geliştirme
 
-- Kotlin 2.1.0, AGP 8.7.3, Gradle 8.11.1, JDK 17, minSdk 26, targetSdk 35, Compose BOM 2024.12.01.
+- Kotlin 2.4.20, AGP 9.4.1, Gradle 9.8.2, JDK 17, minSdk 34 (Android 14), compileSdk 37, targetSdk 36, Compose BOM 2026.09.00.
 - Arayüz kiti: [desktop-kit](https://github.com/hesaplarimdijital-coder/desktop-kit) (JitPack).
 - Excel okuyucu ve yazıcı uygulamanın kendi kodu (`java.util.zip` + `XmlPullParser`); Apache POI kullanılmaz.
-- Derleme, testler ve ekran görüntüleri GitHub Actions'ta. APK `ci/apk`, ekran görüntüleri `ci/screenshots` dalında.
+- Derleme, testler ve ekran görüntüleri GitHub Actions'ta. APK `ci/apk`, ekran görüntüleri `ci/screenshots` dalında. `dl.google.com` adresine erişen bir ortamda yerel derleme: `tools/dev/setup_local_build.sh`, sonra `ANDROID_HOME=… ./gradlew :app:testDebugUnitTest`.
 - APK'nın hep aynı anahtarla imzalanması için iki gizli değer gerekir: `KB_KEYSTORE_BASE64`, `KB_KEYSTORE_PASSWORD`.
 - Kitap listesi depoya girmez (`*.xlsx` yok sayılır); testlerde yalnızca uydurma kitaplar var.
 - Mimari: `docs/ARCHITECTURE.md`; iş listesi: `docs/BACKLOG.md`; durum: `docs/STATE.md`.
