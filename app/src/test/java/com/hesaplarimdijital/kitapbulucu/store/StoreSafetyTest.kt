@@ -247,6 +247,15 @@ class StoreSafetyTest {
     }
 
     @Test
+    fun aSheetChosenDuringAWriteIsNotWrittenInto() {
+        val store = started(XlsxWriter.write(listOf(BookTable(listOf(alfa)).toSheetSpec("Bir"), BookTable(listOf(beta)).toSheetSpec("İki"))))
+        docs.afterRead = { meanwhile { store.chooseSheet(Owner.DAD, "İki") } }
+        store.submit(Change.Add(Owner.DAD, gama)) // made to the list on "Bir"
+        assertEquals(listOf(listOf(alfa, gama), listOf(beta)), XlsxReader.read(docs.bytes.getValue(dadUri).inputStream()).sheets.map { BookTable.parse(it)!!.table.books })
+        assertEquals(listOf(beta), store.state(Owner.DAD).table!!.books)
+    }
+
+    @Test
     fun aFileChosenDuringAWriteGetsNeitherTheOldListNorTheChange() {
         val right = Uri.parse("content://test/Dogru.xlsx")
         docs.bytes[right] = workbook(beta)

@@ -339,7 +339,7 @@ class ReviewStoreTest {
     }
 
     /** Columns mapped by hand on a file that has the app's own headings (title and author typed the wrong way round); then somebody saves it. */
-    @Ignore("R-14")
+    @Ignore("R-14: no screen offers a mapping for a file with headings the app knows")
     @Test
     fun aMappingIsNotAppliedAgainToWhatTheAppWrote() {
         val store = started(workbook(Book("Yazar Bir", "Alfa Kitabı", "A1")))

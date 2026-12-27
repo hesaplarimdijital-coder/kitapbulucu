@@ -537,7 +537,7 @@ class LibraryStore(
     /** How many books a backup holds, read the way the list itself is read; null when unreadable. */
     suspend fun backupBookCount(owner: Owner, backup: java.io.File): Int? = withContext(io) {
         try {
-            (parse(owner, backup.readBytes(), backup.name) as? Parsed.Ok)?.table?.books?.size
+            (parse(backup.readBytes(), backup.name, view(owner)) as? Parsed.Ok)?.table?.books?.size
         } catch (e: java.io.IOException) {
             null
         }
@@ -577,7 +577,8 @@ class LibraryStore(
                 update(LibraryState(owner, LoadStatus.LOADING, displayName = link.displayName, pendingChanges = pending.forOwner(owner).size))
                 continue
             }
-            val parsed = withContext(io) { parse(owner, entry.bytes, entry.meta.displayName ?: link.displayName) }
+            val view = view(owner)
+            val parsed = withContext(io) { parse(entry.bytes, entry.meta.displayName ?: link.displayName, view) }
             if (linkVersion(owner) != version) continue
             when (parsed) {
                 is Parsed.Ok -> {
@@ -648,10 +649,11 @@ class LibraryStore(
         if (!quietPass || before.table == null) update(before.copy(status = LoadStatus.LOADING, displayName = before.displayName ?: link.displayName))
         val knownHash = hashes[owner]
         val hadRows = hadRows(owner)
+        val view = view(owner)
         val version = linkVersion(owner)
         val outcome = withContext(io) {
             try {
-                fetch(owner, link, knownHash, hadRows)
+                fetch(link, knownHash, hadRows, view)
             } catch (e: RuntimeException) {
                 Fetched.Failed(LoadFailure.IO)
             }
@@ -750,7 +752,7 @@ class LibraryStore(
     private class FoundWishes(val sheet: Sheet?, val table: BookTable, val blocked: WishesBlocked?)
 
     /** On the IO thread: the bytes, their hash, and the parsed table when the bytes are new. */
-    private fun fetch(owner: Owner, link: FileLinks.Link, knownHash: String?, hadRows: Boolean): Fetched {
+    private fun fetch(link: FileLinks.Link, knownHash: String?, hadRows: Boolean, view: View): Fetched {
         val bytes = try {
             documents.readBytes(link.uri)
         } catch (e: DocumentException) {
@@ -760,17 +762,25 @@ class LibraryStore(
         val info = documents.info(link.uri)
         val hash = LibraryCache.hashOf(bytes)
         if (hash == knownHash) return Fetched.Unchanged(hash, info)
-        return Fetched.Changed(bytes, hash, info, parse(owner, bytes, info?.displayName ?: link.displayName))
+        return Fetched.Changed(bytes, hash, info, parse(bytes, info?.displayName ?: link.displayName, view))
     }
 
+    /**
+     * How [parse] is to look at a file: the list's sheet, the sheets it had when last read and the user's columns.
+     * Taken once, before a read or write starts: a sheet chosen while it runs must not lead the write into that one.
+     */
+    private class View(val sheetName: String?, val knownSheets: Set<String>?, val mapping: ColumnMapping?)
+
+    private fun view(owner: Owner) = View(links.sheetName(owner), _previews.value[owner]?.sheets?.mapTo(HashSet()) { it.name }, links.mapping(owner))
+
     /** Whatever a file holds, reading it ends in a result: an error nobody foresaw would close the app at every start. */
-    private fun parse(owner: Owner, bytes: ByteArray, displayName: String?): Parsed = try {
-        parseWorkbook(owner, bytes, displayName)
+    private fun parse(bytes: ByteArray, displayName: String?, view: View): Parsed = try {
+        parseWorkbook(bytes, displayName, view)
     } catch (e: RuntimeException) {
         Parsed.Failed(LoadFailure.DAMAGED)
     }
 
-    private fun parseWorkbook(owner: Owner, bytes: ByteArray, displayName: String?): Parsed {
+    private fun parseWorkbook(bytes: ByteArray, displayName: String?, view: View): Parsed {
         val workbook = try {
             SpreadsheetReader.read(bytes, displayName)
         } catch (e: SpreadsheetException) {
@@ -788,11 +798,10 @@ class LibraryStore(
         // the to-buy sheet is never the library, whatever its place in the workbook (a text file is named after itself)
         val candidates = if (isText) workbook.sheets else workbook.sheets.filterNot { Wishes.isSheetName(it.name) }
         val filled = candidates.filter { !it.isEmpty }
-        val wanted = links.sheetName(owner)?.takeIf { isText || !Wishes.isSheetName(it) } // chosen before the to-buy list existed
+        val wanted = view.sheetName?.takeIf { isText || !Wishes.isSheetName(it) } // chosen before the to-buy list existed
         val sheet = if (wanted != null && !isText && candidates.isNotEmpty()) {
             // a chosen sheet stays the list even when it was emptied; renamed, it is the one sheet not seen before
-            val known = _previews.value[owner]?.sheets?.mapTo(HashSet()) { it.name }
-            candidates.firstOrNull { it.name == wanted } ?: filled.singleOrNull { known == null || it.name !in known }
+            candidates.firstOrNull { it.name == wanted } ?: filled.singleOrNull { view.knownSheets == null || it.name !in view.knownSheets }
                 ?: return Parsed.Failed(LoadFailure.SHEET_GONE, filled.takeIf { it.isNotEmpty() }?.let { WorkbookPreview(it.map(::firstRows), wanted) })
         } else {
             filled.firstOrNull { it.name == wanted } ?: filled.firstOrNull() ?: candidates.firstOrNull()
@@ -802,7 +811,7 @@ class LibraryStore(
             selected = sheet.name,
         )
         if (sheet.isEmpty) return Parsed.Ok(BookTable(emptyList()), emptyList(), preview.filledSheetNames, preview, workbook, sheet.name, wishes)
-        val parsed = BookTable.parse(sheet, links.mapping(owner)) ?: return Parsed.Failed(LoadFailure.NO_HEADER, preview)
+        val parsed = BookTable.parse(sheet, view.mapping) ?: return Parsed.Failed(LoadFailure.NO_HEADER, preview)
         return Parsed.Ok(parsed.table, parsed.problems, preview.filledSheetNames, preview, workbook, sheet.name, wishes)
     }
 
@@ -895,12 +904,13 @@ class LibraryStore(
         update(before.copy(status = LoadStatus.LOADING, displayName = before.displayName ?: link.displayName, pendingChanges = pending.forOwner(owner).size))
         val now = clock()
         val hadRows = hadRows(owner)
+        val view = view(owner)
         val version = linkVersion(owner)
         val fresh = changes.map { it.id }.filter { it !in maybeWritten }
         maybeWritten.addAll(fresh)
         val outcome = withContext(io) {
             try {
-                commit(owner, link, changes, now, hadRows)
+                commit(owner, link, changes, now, hadRows, view)
             } catch (e: RuntimeException) {
                 Written.Failed(WriteFailure.CANNOT_WRITE, touched = true) // for all that is known
             }
@@ -969,14 +979,14 @@ class LibraryStore(
     }
 
     /** On the IO thread. */
-    private fun commit(owner: Owner, link: FileLinks.Link, changes: List<Change>, now: Long, hadRows: Boolean): Written {
+    private fun commit(owner: Owner, link: FileLinks.Link, changes: List<Change>, now: Long, hadRows: Boolean, view: View): Written {
         if (!pending.onDisk()) return Written.Failed(WriteFailure.BACKUP)
-        repeat(COMMIT_TRIES) { commitOnce(owner, link, changes, now, hadRows)?.let { return it } }
+        repeat(COMMIT_TRIES) { commitOnce(owner, link, changes, now, hadRows, view)?.let { return it } }
         return Written.Failed(WriteFailure.CANNOT_WRITE)
     }
 
     /** One try at [commit]; null, with nothing written, when somebody saved the document after step 1. */
-    private fun commitOnce(owner: Owner, link: FileLinks.Link, changes: List<Change>, now: Long, hadRows: Boolean): Written? {
+    private fun commitOnce(owner: Owner, link: FileLinks.Link, changes: List<Change>, now: Long, hadRows: Boolean, view: View): Written? {
         // 1. the file as it is right now
         val document = try {
             documents.readBytes(link.uri)
@@ -985,7 +995,7 @@ class LibraryStore(
         }
         // the app's own last write may have been cut short: then the file from before it is where to start again
         val unfinished = unfinishedWrite(owner, link)
-        val halfWritten = unfinished != null && isHalf(owner, document, unfinished.after)
+        val halfWritten = unfinished != null && isHalf(document, unfinished.after, view)
         val original = if (halfWritten) unfinished!!.before else document
         if (original.isEmpty() && hadRows) return Written.Failed(WriteFailure.CANNOT_READ, LoadFailure.DAMAGED)
         val info = documents.info(link.uri)
@@ -998,7 +1008,7 @@ class LibraryStore(
         val parsed = if (original.isEmpty()) {
             emptyParsed(owner)
         } else {
-            when (val p = parse(owner, original, info?.displayName ?: link.displayName)) {
+            when (val p = parse(original, info?.displayName ?: link.displayName, view)) {
                 is Parsed.Ok -> p
                 is Parsed.Failed -> return Written.Failed(WriteFailure.CANNOT_READ, p.failure)
             }
@@ -1007,7 +1017,7 @@ class LibraryStore(
         val landed = when {
             unfinished == null -> emptyList()
             halfWritten -> changes.filter { it.id in unfinished.done }
-            else -> landed(owner, unfinished, document, parsed, changes)
+            else -> landed(unfinished, document, parsed, changes, view)
         }
         val open = if (landed.isEmpty()) changes else changes - landed.toSet()
         // 2. the changes on top of that; a to-buy sheet that cannot be read is carried as it is and its changes wait
@@ -1097,15 +1107,15 @@ class LibraryStore(
      * True for a [document] a write of [meant] cut short leaves behind: the beginning of it, nothing at all
      * included, or a workbook that is not whole. Any other file is somebody's and is not replaced.
      */
-    private fun isHalf(owner: Owner, document: ByteArray, meant: ByteArray): Boolean {
+    private fun isHalf(document: ByteArray, meant: ByteArray, view: View): Boolean {
         if (isStartOf(document, meant)) return true
-        return FileKinds.detect(document) == FileKind.XLSX && (parse(owner, document, null) as? Parsed.Failed)?.failure == LoadFailure.DAMAGED
+        return FileKinds.detect(document) == FileKind.XLSX && (parse(document, null, view) as? Parsed.Failed)?.failure == LoadFailure.DAMAGED
     }
 
     private fun isStartOf(document: ByteArray, meant: ByteArray): Boolean = document.size < meant.size && document.indices.all { document[it] == meant[it] }
 
     /** Those of [changes] that the [unfinished] write did bring into the [document], which reads as [now]. */
-    private fun landed(owner: Owner, unfinished: WriteJournal.Entry, document: ByteArray, now: Parsed.Ok, changes: List<Change>): List<Change> {
+    private fun landed(unfinished: WriteJournal.Entry, document: ByteArray, now: Parsed.Ok, changes: List<Change>, view: View): List<Change> {
         val done = changes.filter { it.id in unfinished.done }
         val written = changes.filter { it.id in unfinished.ids }
         when (LibraryCache.hashOf(document)) {
@@ -1113,8 +1123,8 @@ class LibraryStore(
             unfinished.beforeHash -> return done
         }
         // Somebody saved the file since, on top of the write or instead of it: what became of each book tells which.
-        val was = parse(owner, unfinished.before, null) as? Parsed.Ok ?: return done
-        val meant = parse(owner, unfinished.after, null) as? Parsed.Ok ?: return done
+        val was = parse(unfinished.before, null, view) as? Parsed.Ok ?: return done
+        val meant = parse(unfinished.after, null, view) as? Parsed.Ok ?: return done
         val library = written.filter { it.list == BookList.LIBRARY }
         val wishes = written.filter { it.list == BookList.WISHES && now.wishes.blocked == null }
         return done + arrived(library, was.table, meant.table, now.table) + arrived(wishes, was.wishes.table, meant.wishes.table, now.wishes.table)
