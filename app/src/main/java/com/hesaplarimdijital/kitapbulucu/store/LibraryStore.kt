@@ -409,6 +409,8 @@ class LibraryStore(
 
     private fun isOtherList(owner: Owner, uri: Uri): Boolean = Owner.entries.any { it != owner && links.link(it)?.uri == uri }
 
+    private fun isLinked(uri: Uri): Boolean = Owner.entries.any { links.link(it)?.uri == uri }
+
     fun unlink(owner: Owner) {
         links.clear(owner)
         forgetSteps(owner)
@@ -447,7 +449,7 @@ class LibraryStore(
      * [onResult] gets false when the document could not be written.
      */
     fun createEmpty(owner: Owner, uri: Uri, onResult: (Boolean) -> Unit = {}) {
-        if (isOtherList(owner, uri)) return onResult(false) // an existing file can be picked too, and this would empty it
+        if (isLinked(uri)) return onResult(false) // an existing file can be picked too, and this would empty it
         scope.launch {
             val bytes = XlsxWriter.write(listOf(BookTable(emptyList()).toSheetSpec(owner.label)))
             val written = withContext(io) {
@@ -506,6 +508,7 @@ class LibraryStore(
      * of them cannot be read (no empty sheet for a list that has books) or the file does not hold the sheets.
      */
     fun exportTo(uri: Uri, onResult: (Boolean) -> Unit = {}) {
+        if (isLinked(uri)) return onResult(false) // the picker offers to replace an existing file, and this one is a list
         scope.launch {
             fun unread() = Owner.entries.filter { links.link(it) != null && state(it).table == null }
             if (unread().isNotEmpty()) {

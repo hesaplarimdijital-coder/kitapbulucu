@@ -298,7 +298,6 @@ class ReviewStoreTest {
     // ------------------------------------------------------------------ choosing files
 
     /** "Tek Excel olarak dışa aktar" and the picker's own "replace this file?" on Benim.xlsx. */
-    @Ignore("R-7")
     @Test
     fun anExportNeverReplacesAListsOwnFile() {
         val store = started(workbook(alfa), workbook(beta, sheet = "Benim"))
@@ -307,7 +306,6 @@ class ReviewStoreTest {
         assertEquals(listOf(beta), store.state(Owner.ME).table!!.books)
     }
 
-    @Ignore("R-7")
     @Test
     fun aNewListNeverReplacesTheListsOwnFile() {
         val store = started(workbook(alfa))
