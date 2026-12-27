@@ -584,6 +584,8 @@ class LibraryStore(
                 is Parsed.Ok -> {
                     hashes[owner] = entry.meta.hash
                     setPreview(owner, parsed.preview)
+                    // an older version noted no sheet, and a read that finds the same bytes would not either
+                    if (links.sheetName(owner) == null) followSheet(owner, parsed)
                     setBase(owner, parsed.table, parsed.wishes.table)
                     update(
                         LibraryState(
@@ -801,7 +803,11 @@ class LibraryStore(
         val wanted = view.sheetName?.takeIf { isText || !Wishes.isSheetName(it) } // chosen before the to-buy list existed
         val sheet = if (wanted != null && !isText && candidates.isNotEmpty()) {
             // a chosen sheet stays the list even when it was emptied; renamed, it is the one sheet not seen before
-            candidates.firstOrNull { it.name == wanted } ?: filled.singleOrNull { view.knownSheets == null || it.name !in view.knownSheets }
+            val named = candidates.firstOrNull { it.name == wanted }
+            val unseen = filled.singleOrNull { view.knownSheets == null || it.name !in view.knownSheets }
+            // emptied while one new sheet with book columns came: the list was moved there
+            val moved = unseen?.takeIf { named != null && named.isEmpty && view.knownSheets != null && BookTable.detectHeaderRow(it) >= 0 }
+            moved ?: named ?: unseen
                 ?: return Parsed.Failed(LoadFailure.SHEET_GONE, filled.takeIf { it.isNotEmpty() }?.let { WorkbookPreview(it.map(::firstRows), wanted) })
         } else {
             filled.firstOrNull { it.name == wanted } ?: filled.firstOrNull() ?: candidates.firstOrNull()
@@ -941,7 +947,7 @@ class LibraryStore(
                     ),
                 )
                 // a file that could not be read needs no second try, except to show its sheets and columns to choose from
-                if (outcome.failure == WriteFailure.CANNOT_READ && outcome.detail !in setOf(LoadFailure.NO_HEADER, LoadFailure.SHEET_GONE)) return true
+                if (outcome.failure == WriteFailure.CANNOT_READ) return outcome.detail !in setOf(LoadFailure.NO_HEADER, LoadFailure.SHEET_GONE)
                 return outcome.touched || withContext(io) { unfinishedWrite(owner, link) } != null
             }
             is Written.WishesHeld -> {
@@ -1023,7 +1029,9 @@ class LibraryStore(
         // 2. the changes on top of that; a to-buy sheet that cannot be read is carried as it is and its changes wait
         val found = parsed.wishes
         val landing = if (found.blocked == null) open else open.filter { it.list == BookList.LIBRARY }
-        if (landing.isEmpty()) {
+        // changes found in the file are settled before anything else is tried: the rest follows in the next pass,
+        // and when that is refused the list can still be read
+        if (landing.isEmpty() || landed.isNotEmpty() && !halfWritten) {
             if (landed.isEmpty()) return Written.WishesHeld(found.blocked!!)
             return Written.Ok(document, LibraryCache.hashOf(document), parsed, info, parsed.table, found.table, landed, emptyList(), emptyList())
         }
