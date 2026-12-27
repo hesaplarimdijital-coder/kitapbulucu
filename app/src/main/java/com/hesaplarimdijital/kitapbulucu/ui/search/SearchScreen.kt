@@ -108,6 +108,10 @@ private val Serif = AppFonts.Literata
 /** The shelf code in a result: bold, accent, large enough to read at a glance (S-30: 20 sp). */
 private val ShelfSize = 20.sp
 
+/** How wide the libraries and shelves of a result may get: a long shelf name wraps and leaves the title its room. */
+private val HoldingsWidthPhone = 160.dp
+private val HoldingsWidth = 280.dp
+
 /** How long a result row takes to open or close. */
 private const val OPEN_MILLIS = 180
 
@@ -485,7 +489,11 @@ private fun ResultRow(actions: com.hesaplarimdijital.kitapbulucu.ui.BookActions?
                 }
             }
             Spacer(Modifier.width(dimens.gapM))
-            Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Column(
+                Modifier.widthIn(max = if (currentWidthClass() == WidthClass.Compact) HoldingsWidthPhone else HoldingsWidth),
+                horizontalAlignment = Alignment.End,
+                verticalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
                 for (hit in group.holdings) HoldingSummary(hit)
             }
         }
@@ -516,7 +524,8 @@ private fun HoldingSummary(hit: SearchHit) {
                 withStyle(SpanStyle(fontSize = 14.sp, color = colors.textSecondary)) { append(resources.getString(R.string.search_shelf) + " ") }
                 withStyle(SpanStyle(fontFamily = FontFamily.Monospace, fontWeight = FontWeight.Bold, fontSize = ShelfSize, color = colors.accentText)) { append(shelf) }
             }
-            Text(text, style = TextStyle(lineHeight = 24.sp), textAlign = TextAlign.End)
+            // the opened row's details have the whole name
+            Text(text, style = TextStyle(lineHeight = 24.sp), textAlign = TextAlign.End, maxLines = 2, overflow = TextOverflow.Ellipsis)
         }
     }
 }
