@@ -65,6 +65,8 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextRange
@@ -461,8 +463,10 @@ fun SearchScreen(
                                 modifier = rowModifier,
                                 onHighlight = { highlight(position) },
                                 onClick = {
-                                    highlight(position)
-                                    openedKey = if (openedKey == group.key) null else group.key
+                                    val closing = openedKey == group.key
+                                    openedKey = if (closing) null else group.key
+                                    // the highlight is the arrow keys' place; a finger needs none on a row it closed
+                                    if (closing && !pointer) selectedKey = null else highlight(position)
                                 },
                             )
                         }
@@ -583,6 +587,7 @@ private fun ResultRow(actions: com.hesaplarimdijital.kitapbulucu.ui.BookActions?
                 // the cursor stays in the search field; the row is reached with the arrow keys, the
                 // buttons of an opened one with Tab
                 .focusProperties { canFocus = false }
+                .semantics { this.selected = selected }
                 .deskClickable(interaction, onClick, role = Role.Button),
         ) {
             Row(

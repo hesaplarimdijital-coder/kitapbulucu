@@ -347,5 +347,30 @@ class SearchResultsTest {
         assertEquals(null, app.focus())
     }
 
+    // ---- T-11: closed by touch
+
+    @Test
+    @Config(qualifiers = "tr-w411dp-h891dp-mdpi")
+    fun aResultClosedByTouchIsNotHighlighted() {
+        app.open("defter", InputMode.Touch)
+        val before = highlighted("Defter 03")
+        app.row("Defter 03").performClick()
+        app.settle()
+        assertTrue(app.isOpen())
+        app.row("Defter 03").performClick()
+        app.settle()
+        assertFalse(app.isOpen())
+        assertEquals("looks as before it was opened", before, highlighted("Defter 03"))
+    }
+
     private fun highlighted(title: String): Boolean = app.row(title).fetchSemanticsNode().config[SemanticsProperties.Selected]
+
+    @Test
+    fun aResultClosedByMouseKeepsTheHighlight() {
+        app.open("defter", InputMode.Pointer)
+        mouse("Defter 03")
+        mouse("Defter 03")
+        assertFalse(app.isOpen())
+        assertTrue(highlighted("Defter 03"))
+    }
 }
