@@ -206,7 +206,6 @@ class ReviewDeltaTest {
     // ------------------------------------------------------------------ while the end of a write is unknown
 
     /** A write arrived unseen; then the sheet is renamed and another one comes in. The user is asked, so there must be sheets to choose from. */
-    @Ignore("D-2")
     @Test
     fun theSheetsAreOfferedWhileTheEndOfAWriteIsUnknown() {
         val store = started(sheet("Babam", alfa))
@@ -225,7 +224,6 @@ class ReviewDeltaTest {
     }
 
     /** The same with a heading the app does not know: the mapping screen needs the first rows. */
-    @Ignore("D-2")
     @Test
     fun theColumnsAreOfferedWhileTheEndOfAWriteIsUnknown() {
         val store = started(sheet("Babam", alfa))

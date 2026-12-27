@@ -943,7 +943,7 @@ class LibraryStore(
                     ),
                 )
                 // a file that could not be read needs no second try, except to show its sheets and columns to choose from
-                if (outcome.failure == WriteFailure.CANNOT_READ && outcome.detail !in setOf(LoadFailure.NO_HEADER, LoadFailure.SHEET_GONE)) return true
+                if (outcome.failure == WriteFailure.CANNOT_READ) return outcome.detail !in setOf(LoadFailure.NO_HEADER, LoadFailure.SHEET_GONE)
                 return outcome.touched || withContext(io) { unfinishedWrite(owner, link) } != null
             }
             is Written.WishesHeld -> {
