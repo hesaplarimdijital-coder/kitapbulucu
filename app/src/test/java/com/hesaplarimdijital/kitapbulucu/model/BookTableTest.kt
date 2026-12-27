@@ -100,6 +100,29 @@ class BookTableTest {
         )
     }
 
+    /** The app writes a bare number into Adet: whatever else was typed there goes to the note. */
+    @Test
+    fun aCountTypedInWordsIsNotLost() {
+        fun read(count: String, note: String = ""): Triple<Int, String, Int> {
+            val parsed = BookTable.parse(Sheet("Liste", listOf(listOf("Kitap Adı", "Yazar", "Adet", "Not"), listOf("Kar", "x", count, note))))!!
+            val book = parsed.table.books.single()
+            // what is written reads back the same, remark included
+            val again = BookTable.parse(Sheet("Liste", listOf(BookTable.HEADERS) + parsed.table.toSheetSpec("Liste").rows))!!
+            assertEquals(parsed.table.books, again.table.books)
+            assertEquals(0, again.problems.size)
+            return Triple(book.copies, book.note, parsed.problems.size)
+        }
+        for (plain in listOf("2", "2 tane", "2 ADET", "2adet", "2 kopya.")) assertEquals(plain, Triple(2, "", 0), read(plain))
+        assertEquals(Triple(2, "Adet: 2 (1 ödünç)", 0), read("2 (1 ödünç)"))
+        assertEquals(Triple(2, "yıpranmış; Adet: 2+1", 0), read("2+1", "yıpranmış"))
+        assertEquals(Triple(1, "Adet: iki", 1), read("iki"))
+        assertEquals(Triple(1, "Adet: 1,5", 1), read("1,5"))
+        assertEquals(Triple(1, "Adet: 9789750718533", 1), read("9789750718533")) // an ISBN in the wrong column
+        assertEquals(Triple(1, "", 1), read("-"))
+        // a line with nothing but a count is still no book
+        assertEquals(1, BookTable.parse(Sheet("Liste", listOf(listOf("Kitap Adı", "Yazar", "Adet"), listOf("Kar", "x", "1"), listOf("", "", "toplam 1"))))!!.table.books.size)
+    }
+
     @Test
     fun matchesHeadersLoosely() {
         assertEquals(BookColumn.TITLE, BookColumn.match("  kitap   adı "))

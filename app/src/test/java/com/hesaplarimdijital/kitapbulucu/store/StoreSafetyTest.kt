@@ -474,7 +474,7 @@ class StoreSafetyTest {
 
     @Test
     fun aWriteEndsTheProblemsItReplaced() {
-        val store = started(rawSheet(listOf("Kitap Adı", "Yazar", "Adet"), listOf("Alfa", "Bir", "2 tane")))
+        val store = started(rawSheet(listOf("Kitap Adı", "Yazar", "Adet"), listOf("Alfa", "Bir", "iki tane")))
         assertEquals(1, store.state(Owner.DAD).problems.size)
         store.submit(Change.Add(Owner.DAD, gama))
         assertEquals(emptyList<BookTable.Problem>(), store.state(Owner.DAD).problems)

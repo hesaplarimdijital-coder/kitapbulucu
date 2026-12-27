@@ -113,8 +113,8 @@ class BookTable(val books: List<Book>, val extraHeaders: List<String> = emptyLis
                 fun cell(column: BookColumn): String = standard[column]?.let { row.getOrNull(it) }.orEmpty()
                 val excelRow = headerRow + offset + 2
                 val copiesText = cell(BookColumn.COPIES).trim()
-                val copies = copiesText.toIntOrNull()
-                if (copiesText.isNotEmpty() && (copies == null || copies < 1)) problems.add(Problem(excelRow, BookColumn.COPIES, copiesText))
+                val (copies, countRemark) = countIn(copiesText)
+                if (copiesText.isNotEmpty() && copies == null) problems.add(Problem(excelRow, BookColumn.COPIES, copiesText))
                 val signedText = TurkishText.squeeze(cell(BookColumn.SIGNED))
                 val dedication = dedicationIn(signedText)
                 val note = TurkishText.squeeze(cell(BookColumn.NOTE))
@@ -122,12 +122,12 @@ class BookTable(val books: List<Book>, val extraHeaders: List<String> = emptyLis
                     title = TurkishText.squeeze(cell(BookColumn.TITLE)),
                     author = TurkishText.squeeze(cell(BookColumn.AUTHOR)),
                     shelf = TurkishText.squeeze(cell(BookColumn.SHELF)),
-                    copies = copies?.takeIf { it >= 1 } ?: 1,
+                    copies = copies ?: 1,
                     signed = isSigned(signedText) || dedication != null,
                     publisher = TurkishText.squeeze(cell(BookColumn.PUBLISHER)),
                     year = TurkishText.squeeze(cell(BookColumn.YEAR)),
                     isbn = TurkishText.squeeze(cell(BookColumn.ISBN)),
-                    note = if (dedication == null || dedication in note) note else listOf(note, dedication).filter { it.isNotEmpty() }.joinToString("; "),
+                    note = listOfNotNull(dedication, countRemark.takeIf { holdsMore(row, standard[BookColumn.COPIES]) }).fold(note) { said, more -> if (said.isEmpty()) more else if (more in said) said else "$said; $more" },
                     extra = keptExtras.map { row.getOrNull(it).orEmpty() },
                 )
                 if (!book.isBlank) books.add(book)
@@ -161,6 +161,23 @@ class BookTable(val books: List<Book>, val extraHeaders: List<String> = emptyLis
         /** What the signed cell says beyond yes or no ("Ayşe'ye imzalı"): such a copy is signed and the text goes to the note. */
         private fun dedicationIn(text: String): String? =
             text.takeIf { it.any(Char::isLetterOrDigit) && !isSigned(it) && BookColumn.fold(it) !in UNSIGNED_WORDS }
+
+        /** False for a row with nothing but its count: a remark about it would make a book out of a line that is none. */
+        private fun holdsMore(row: List<String>, copiesColumn: Int?): Boolean = row.withIndex().any { (index, text) -> index != copiesColumn && text.isNotBlank() }
+
+        /**
+         * The count in an Adet cell, null when it holds none, and what of the cell has to go to the note because
+         * the app writes a bare number there: "2 tane" is 2, "2 (1 ödünç)" is 2 with a remark, "iki" only a remark.
+         */
+        private fun countIn(text: String): Pair<Int?, String?> {
+            val number = LEADING_NUMBER.find(text)
+            val copies = number?.value?.toIntOrNull()?.takeIf { it >= 1 }
+            val rest = BookColumn.fold(if (copies == null) text else text.drop(number.value.length)).trim('.', ' ')
+            return copies to if (rest.none(Char::isLetterOrDigit) || copies != null && rest in COUNT_WORDS) null else "Adet: " + TurkishText.squeeze(text)
+        }
+
+        private val LEADING_NUMBER = Regex("^\\d+(?![.,]?\\d)")
+        private val COUNT_WORDS = setOf("tane", "adet", "ad", "kopya")
 
         /**
          * True for a header row standing among the books. Only header words may be in it, and no count: a

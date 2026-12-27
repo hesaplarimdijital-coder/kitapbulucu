@@ -353,7 +353,7 @@ class ReviewStoreTest {
     }
 
     /** What a write takes from a sheet typed by hand, without a word: the line above the headings and a count that is not a number. */
-    @Ignore("R-10")
+    @Ignore("R-10: the line above the headings; the count is in BookTableTest")
     @Test
     fun theFirstWriteKeepsWhatWasTypedByHand() {
         val store = started(XlsxWriter.write(listOf(plain("Babam", listOf("Dedemin kitapları, 2024"), listOf("Kitap Adı", "Yazar", "Adet"), listOf("Alfa", "Bir", "2 tane")))))
