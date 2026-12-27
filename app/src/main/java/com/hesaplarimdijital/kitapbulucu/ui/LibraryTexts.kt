@@ -2,6 +2,7 @@ package com.hesaplarimdijital.kitapbulucu.ui
 
 import android.content.res.Resources
 import com.hesaplarimdijital.kitapbulucu.R
+import com.hesaplarimdijital.kitapbulucu.model.Book
 import com.hesaplarimdijital.kitapbulucu.model.Owner
 import com.hesaplarimdijital.kitapbulucu.store.Change
 import com.hesaplarimdijital.kitapbulucu.store.ChangeApplier
@@ -25,6 +26,14 @@ object LibraryTexts {
     fun listName(resources: Resources, owner: Owner): String = when (owner) {
         Owner.DAD -> resources.getString(R.string.list_of_dad)
         Owner.ME -> resources.getString(R.string.list_of_me)
+    }
+
+    /** What "Kopyala" puts on the clipboard: "Kürk Mantolu Madonna — Sabahattin Ali — MKE · Raf C2". */
+    fun copyLine(resources: Resources, owner: Owner, book: Book): String {
+        val shelf = book.shelf.ifBlank { resources.getString(R.string.search_no_shelf) }
+        return listOf(book.title, book.author, ownerLabel(resources, owner) + " · " + resources.getString(R.string.search_shelf) + " " + shelf)
+            .filter { it.isNotBlank() }
+            .joinToString(" — ")
     }
 
     /** "MKE'nin listesi 3 dk önce güncellendi". */

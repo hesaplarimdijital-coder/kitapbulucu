@@ -1012,13 +1012,7 @@ private fun rememberColumns(narrow: Boolean): List<TableColumn<LibraryRow>> {
     }
 }
 
-private fun copyText(resources: android.content.res.Resources, row: LibraryRow): String {
-    val book = row.book
-    val shelf = book.shelf.ifBlank { resources.getString(R.string.search_no_shelf) }
-    return listOf(book.title, book.author, LibraryTexts.ownerLabel(resources, row.owner) + " · " + resources.getString(R.string.search_shelf) + " " + shelf)
-        .filter { it.isNotBlank() }
-        .joinToString(" — ")
-}
+private fun copyText(resources: android.content.res.Resources, row: LibraryRow): String = LibraryTexts.copyLine(resources, row.owner, row.book)
 
 @Composable
 internal fun Message(text: String) {
