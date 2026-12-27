@@ -58,6 +58,7 @@ data class Book(
 - Tarih biçimli sayı hücresi metne çevrilir: biçimde gün varsa `15 MART 1998`, yoksa `NİSAN 1953`. Bu kural ilk temizlikte de uygulandı; aynı kalmalı.
 - `.csv`: ayraç `;` ya da `,` (ilk satırlardan anlaşılır), kodlama UTF-8 (BOM'lu ya da BOM'suz), olmazsa Windows-1254.
 - `.xls`: uzantı ya da ilk baytlardan tanınır; "Excel'de .xlsx olarak kaydedip tekrar deneyin" denir.
+- Uygulandı (1.5.0): zip'in sonundaki dizini olmayan ya da çalışma kitabında adı geçen sayfası bulunmayan dosya "bozuk" sayılır (iki parça arasında kesilmiş dosya önceden boş liste gibi okunuyordu). Tarih biçimli hücredeki sayı Excel'in son tarihinden (31.12.9999) büyükse tarih değil sayıdır (ISBN). Ondalıklı sayılar 15 basamağa yuvarlanır (Excel 3.4'ü 3.3999999999999999 diye saklar); tam sayılar olduğu gibi kalır. Excel'in `_x000D_` kaçışları karaktere çevrilir. Grafik sayfası hücresiz sayfadır. CSV'de tırnak yalnızca hücrenin başında açılır; `\r` tek başına da satır sonudur.
 
 ## 6. Excel yazıcı (`xlsx`)
 
@@ -65,7 +66,7 @@ data class Book(
 - Metinler satır içi (`inlineStr`) yazılır: tek geçişte yazılır, kod kısa kalır. Temizlenmiş Babam.xlsx de bu biçimde; tablette Excel, Office NX ve Google E-Tablolar'da açılması bu kararın ilk sınavı.
 - XML'de geçersiz denetim karakterleri atılır, özel karakterler kaçırılır.
 - Dosya her yazışta baştan oluşturulur; elle verilmiş renk ve biçim korunmaz. Uygulama bunu ilk yazmadan önce bir kez söyler.
-- Uygulandı (S-08): `XlsxWriter(sheets: List<SheetSpec>)`. Üç hücre biçemi: 0 metin (`numFmtId=49`), 1 kalın metin (başlık), 2 tam sayı (`numFmtId=1`). Boş hücreler de biçemle yazılır ve her sütuna `<col style>` verilir; böylece kullanıcının Excel'de sonradan yazdığı "3-4" de metin kalır. Başlık `pane ySplit=1` ile dondurulur. Sayfa adında yasak karakterler boşluğa çevrilir, 31 karakterde kesilir. Sayısal sütundaki sayı olmayan değer metin olarak yazılır, kaybolmaz.
+- Uygulandı (S-08): `XlsxWriter(sheets: List<SheetSpec>)`. Üç hücre biçemi: 0 metin (`numFmtId=49`), 1 kalın metin (başlık), 2 tam sayı (`numFmtId=1`). Boş hücreler de biçemle yazılır ve her sütuna `<col style>` verilir; böylece kullanıcının Excel'de sonradan yazdığı "3-4" de metin kalır. Başlık `pane ySplit=1` ile dondurulur. Excel'in kabul ettiği sayfa adı olduğu gibi yazılır (baştaki, sondaki, çift boşluk dahil); yalnızca yasak karakter varsa boşluğa çevrilir ve ad 31 karakterde kesilir. Satır başı (`\r`) `&#13;` olarak yazılır; metinde gerçekten geçen `_x000D_` gibi yazıların alt çizgisi kaçırılır. Sayısal sütundaki sayı olmayan değer metin olarak yazılır, kaybolmaz.
 - Kitap ↔ satır eşlemesi `model.BookTable` içinde: başlıklar katlanarak (Türkçe küçültme, ASCII) ve takma adlarla tanınır ("Raf No", "Sayı", "İmza", "Basım Yılı", "Notlar"...); tanınmayan sütunlar `extraHeaders` ile taşınır; `Adet` boşsa 1, bozuksa 1 ve `Problem` listesine girer; `İmzalı` için `evet/e/x/var/imzalı/1/doğru/true/✓`. Başlık satırı ilk 20 satırda aranır (Kitap Adı + en az bir sütun daha); yoksa `parse` null döner (başlıksız eski biçim içe aktarmada, S-23).
 - CI her yapımda `Babam.xlsx`, `Benim.xlsx`, `Ortak.xlsx` örneklerini üretir, openpyxl ve LibreOffice ile açar (`tools/ci/check_samples.py`) ve `ci/apk` dalında `ornek/` altına koyar.
 
@@ -96,8 +97,10 @@ Bir dosyaya yazma sırası (tek iş parçacığı, `Mutex`):
 Çakışma kuralları (2. adım):
 
 - `Edit`: `before` satırı aynen bulunamazsa aynı ad+yazar+İmzalı değerli satır aranır; bulunursa yalnızca kullanıcının değiştirdiği alanlar uygulanır, bulunamazsa `after` yeni satır olarak eklenir.
-- `Remove`: satır aynen ya da ad+yazar+İmzalı değeriyle bulunamazsa atlanır ve "zaten yok" diye bildirilir.
-- `Add`: aynı ad+yazar+İmzalı değeri varsa yeni satır eklenmez, `Adet` artırılır.
+- `Remove`: satır aynen ya da ad+yazar+İmzalı değeriyle bulunamazsa atlanır ve "zaten yok" diye bildirilir. Satırın `Adet`'i bu arada artmışsa yalnızca değişiklikteki kadarı düşülür (`REMOVED_SOME`): başkasının eklediği kopya kalır. Aynı nedenle birebir bulunamayan satırda `Edit`, `Adet` değişikliğini fark olarak uygular (en az 1).
+- `Add`: aynı ad+yazar+İmzalı değerli satır **uyumluysa** yeni satır eklenmez: raf, yayınevi, yıl, ISBN ve tanınmayan sütunlar aynı ya da birinde boş olmalı. O zaman `Adet` artar, satırın boş alanları gelen kitaptan dolar, farklı not "; " ile sona eklenir; dolu alan asla değişmez. Uyumlu satır yoksa (başka raf, başka baskı) kitap kendi satırı olur.
+- Aynı kitabın birden çok satırı varsa birebir olmayan eşleşme, alanları en çok uyan satırı seçer.
+- Geri alma (kütüphane): silinen satır `Add.headings` ile hep kendi satırı olarak döner; katlanmış bir `Add`'in tersi, uygulamanın kullandığı aynı işlevle (`ChangeApplier.folded`) hesaplanır. Silip geri alınca ve ekleyip geri alınca dosyada tam olarak önceki satırlar kalır.
 
 Zorunlu gereksinimden bilinçli sapma: SAF tek belge izniyle "geçici dosyaya yaz, sonra yerine koy" yapamaz (kardeş dosya oluşturma ve yeniden adlandırma yok). Yerine 3–6. adımlar uygulanır: hedefe yalnızca eksiksiz ve doğrulanmış içerik yazılır, öncesinde yedek alınır, sonrasında geri okunur. Klasör izni çalışırsa (spike) gerçek geçici dosya yöntemi de denenir.
 
@@ -120,6 +123,17 @@ Ayarlar `SharedPreferences` içinde: kim olduğum, dosya URI'leri, sütun eşlem
 - Uygulandı (Alınacaklar, 27.12.2026): her `Change` bir listeye aittir: `Change.list` (`BookList.LIBRARY` varsayılan, `WISHES` alınacaklar); `pending.json`'a yalnızca `WISHES` iken yazılır, eski kayıtlar `LIBRARY` okunur. Görünen tablolar, geri alma, `ChangeApplier` ve yazma listeyi ayırır; bir dosyaya tek yazış iki sayfanın bekleyenlerini birlikte uygular, doğrulama ve geri okuma iki sayfaya da bakar. Alınacaklarda satır ad+yazar ile bulunur (imza sayılmaz); listede olan kitabın `Add`'i hiçbir şey yapmaz ve bildirim çıkarmaz. "Aldım" = aynı kişiye `Add` (kütüphane) + `Remove` (alınacaklar): tek adım, tek yazış, beklemesiz; kitap öteki kişinin dosyasına ekleniyorsa `Remove` o yazılana kadar bekler. Geri almada silinen satır `Add.headings` (hücrelerinin başlıkları) ile döner: aynı kitabın ikinci satırı olsa da, sütunu bu arada kalkmış olsa da içindekiler kaybolmaz. `LibraryState.wishes` listeyi, `wishesBlocked` neden değiştirilemediğini söyler (okunamayan sayfa; `.csv`/`.xls`). Kapalıyken `submitAll` ve `undo` adımın tamamını geri çevirir (`false`); önceden bekleyen alınacaklar değişikliği kütüphaneyi durdurmadan bekler, sayfa düzelince yazılır.
 
 Ad ve yazar düzeltmesi (1.2.0): `store/TitleCaseFix` iki liste için `Change.Edit` üretir, tek `submitAll` (tek geri alma adımı, liste başına bir güvenli yazma, önce yedek). `ChangeApplier.Rows` ilk silmeye kadar kimliğe göre konum dizini tutar; binlerce düzeltme doğrusal kalır.
+
+- Uygulandı (yazma güvenliği, 1.5.0):
+  - **Yazma notu** (`store.WriteJournal`, uygulama klasöründe `writing-<kişi>.json` + önceki ve yeni baytlar): belgeye dokunmadan hemen önce konur, değişiklikler `pending.json`'dan düşünce silinir; konamazsa yazılmaz. Satırın kimliği olmadığı için "değişiklik dosyada mı" diye satır aranmaz, yazma tanınır. Sonraki yazmada not duruyorsa belgenin özeti yeni baytlarınkiyse değişiklikler yazılmıştır, bir daha uygulanmaz; eski baytlarınkiyse yazılmamıştır; belge boşsa, yeni baytların başıysa ya da bozuk `.xlsx` ise yarım kalan kendi yazmamızdır, eski baytlardan yeniden başlanır; başka bir şeyse biri araya kaydetmiştir ve her kitap yazma öncesi/amaçlanan/şimdiki satırlarına göre değerlendirilir (kuşkuda "yazılmadı": iki kez sayılan kopya görünür, kaybolan görünmez). Kapanma ve hata anlarını `StoreCrashTest` rastgele dener.
+  - Kitap okunmuş bir dosya 0 bayt gelirse yeni liste değil bozuk dosya sayılır (iki sayfa için de); hiç kitap okunmamış boş belge eskisi gibi ilk yazışta başlık alır.
+  - Yazmadan hemen önce belge bir kez daha okunur; arada değişmişse baştan başlanır (en çok 3 kez).
+  - Yazılamayan ama dokunulmamış dosya yine okunur: başkasının değişikliği görünür. Bekleyen taşıma yalnızca o kitabın sonraki değişikliklerini bekletir, listenin gerisini değil.
+  - Okuma/yazma ve yedek geri yükleme aynı kilitle (`Mutex`) sıraya girer; geri yüklemeden önce şimdiki dosya yedeklenemezse geri yüklenmez.
+  - Dosya, sayfa ya da eşleme değişince (`linkVersions`) süren okuma ve yazmanın getirdiği atılır. Aynı dosya iki listeye birden bağlanamaz. Yedek geri yükleme, başka dosya ya da başka sayfa o listenin geri alma geçmişini siler.
+  - Kullanıcının seçtiği sayfa dosyada yoksa başka sayfa onun yerine konmaz: daha önce görülmemiş tek dolu sayfa varsa o adı değişmiş sayfadır ve seçim onunla gider; yoksa `LoadFailure.SHEET_GONE` (Ayarlar'da sayfa sorulur). Boşaltılan seçili sayfa yine listedir.
+  - Hiç yazılmamış adım geri alınınca ters değişiklik eklenmez, bekleyenlerden düşer.
+  - Adı kalmayan ve içi boşalan sütun dosyadan çıkar. Dosyanın taşıyamayacağı denetim karakterleri kaydederken atılır.
 
 ## 8. Dosya erişimi (SAF) ve Sprint 1 spike'ı
 

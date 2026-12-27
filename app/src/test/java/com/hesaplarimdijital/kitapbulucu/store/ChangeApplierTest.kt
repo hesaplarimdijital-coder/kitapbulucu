@@ -25,13 +25,76 @@ class ChangeApplierTest {
         assertEquals(listOf(Outcome.APPLIED), outcomes(Change.Add(Owner.DAD, fresh)))
         assertEquals(table.books + fresh, books(Change.Add(Owner.DAD, fresh)))
 
-        val again = Book("SEFİL  FENERCİLER", "halit oruc", "Z9", 3) // the same book, typed differently
+        val again = Book("SEFİL  FENERCİLER", "halit oruc", copies = 3) // the same book, typed differently
         assertEquals(listOf(Outcome.MERGED_INTO_EXISTING), outcomes(Change.Add(Owner.DAD, again)))
         assertEquals(sefil.copy(copies = 5), books(Change.Add(Owner.DAD, again))[0]) // shelf and the rest stay as the file has them
+        assertEquals(listOf(Outcome.APPLIED), outcomes(Change.Add(Owner.DAD, again.copy(shelf = "Z9")))) // on another shelf it is a row of its own
 
         val signedSefil = sefil.copy(signed = true, copies = 1)
         assertEquals(listOf(Outcome.APPLIED), outcomes(Change.Add(Owner.DAD, signedSefil))) // a signed copy is its own row
         assertEquals(4, books(Change.Add(Owner.DAD, signedSefil)).size)
+    }
+
+    @Test
+    fun anAddFillsTheEmptyFieldsOfTheRowItJoins() {
+        val row = Book("Kar", "Orhan Pamir", note = "Ciltli", extra = listOf("", "tr"))
+        fun joined(book: Book) = ChangeApplier.apply(BookTable(listOf(row), listOf("Fiyat", "Dil")), listOf(Change.Add(Owner.DAD, book))).table.books
+        val full = Book("KAR", "orhan pamir", "a 1", 2, publisher = "Can", year = "1990", isbn = "978-1", note = "Dedemden", extra = listOf("12", ""))
+        assertEquals(listOf(Book("Kar", "Orhan Pamir", "a 1", 3, publisher = "Can", year = "1990", isbn = "978-1", note = "Ciltli; Dedemden", extra = listOf("12", "tr"))), joined(full))
+        assertEquals("Ciltli", joined(full.copy(note = "Ciltli"))[0].note) // said once
+        assertEquals("a; Ciltli", ChangeApplier.folded(row.copy(note = "a; Ciltli"), full.copy(note = "Ciltli")).note)
+    }
+
+    @Test
+    fun anAddThatContradictsTheRowIsARowOfItsOwn() {
+        val row = Book("Kar", "Orhan Pamir", "A1", publisher = "Can", year = "1990", isbn = "978-1", extra = listOf("tr"))
+        val file = BookTable(listOf(row), listOf("Dil"))
+        fun rows(book: Book) = ChangeApplier.apply(file, listOf(Change.Add(Owner.DAD, book))).table.books.size
+        for (other in listOf(row.copy(shelf = "B2"), row.copy(publisher = "YKY"), row.copy(year = "2001"), row.copy(isbn = "978-2"), row.copy(extra = listOf("en")))) {
+            assertEquals(2, rows(other))
+            assertEquals(null, ChangeApplier.foldsInto(file.books, other))
+        }
+        for (same in listOf(row, row.copy(shelf = "a 1"), row.copy(publisher = "CAN"), row.copy(isbn = "9781"), row.copy(note = "başka"), Book("Kar", "Orhan Pamir"))) {
+            assertEquals(1, rows(same))
+            assertEquals(row, ChangeApplier.foldsInto(file.books, same))
+        }
+    }
+
+    @Test
+    fun ofTwoRowsOfABookTheOneMostLikeItIsMeant() {
+        val a = Book("Kar", "Orhan Pamir", "A1", note = "ilk")
+        val b = Book("Kar", "Orhan Pamir", "B2", note = "ikinci")
+        val twins = BookTable(listOf(a, b))
+        fun after(change: Change) = ChangeApplier.apply(twins, listOf(change)).table.books
+        val stale = b.copy(note = "eski") // the note changed in Excel meanwhile
+        assertEquals(listOf(a, b.copy(shelf = "C3")), after(Change.Edit(Owner.DAD, stale, stale.copy(shelf = "C3"))))
+        assertEquals(listOf(a), after(Change.Remove(Owner.DAD, stale)))
+        assertEquals(listOf(a, b.copy(copies = 2)), after(Change.Add(Owner.DAD, b.copy(note = ""))))
+        // and the same once a removal has shifted the rows
+        val c = Book("Deniz", "Leyla Umut")
+        val result = ChangeApplier.apply(BookTable(listOf(c, a, b)), listOf(Change.Remove(Owner.DAD, c), Change.Remove(Owner.DAD, stale)))
+        assertEquals(listOf(a), result.table.books)
+    }
+
+    @Test
+    fun aRowPutBackIsNeverFolded() {
+        val twins = BookTable(listOf(sefil), listOf("Dil"))
+        val back = ChangeApplier.apply(twins, listOf(Change.Add(Owner.DAD, sefil.copy(extra = listOf("tr", "12")), headings = listOf("Dil", "Fiyat"))))
+        assertEquals(listOf("Dil", "Fiyat"), back.table.extraHeaders) // its column comes back with it
+        assertEquals(listOf(sefil.copy(extra = listOf("", "")), sefil.copy(extra = listOf("tr", "12"))), back.table.books)
+    }
+
+    @Test
+    fun thousandsOfEditsOfTwinsStayQuick() {
+        val rows = List(3_500) { Book("Kitap $it", "Yazar", "A$it") } + List(3_500) { Book("Kitap $it", "Yazar", "B$it") }
+        val edits = rows.map { Change.Edit(Owner.ME, it.copy(note = "eski"), it.copy(note = "eski", shelf = it.shelf + "x")) }
+        val adds = rows.map { Change.Add(Owner.ME, it.copy(shelf = "C")) }
+        val started = System.nanoTime()
+        val books = ChangeApplier.apply(BookTable(rows), edits + adds).table.books
+        val millis = (System.nanoTime() - started) / 1_000_000
+        assertEquals(rows.map { it.shelf + "x" }, books.take(7_000).map { it.shelf })
+        assertEquals(10_500, books.size) // the second twin's copy joins the first one's on shelf C
+        assertEquals(true, millis < 2_000)
     }
 
     @Test
@@ -93,6 +156,18 @@ class ChangeApplierTest {
     }
 
     @Test
+    fun copiesAddedByOthersMeanwhileStay() {
+        val stale = sefil.copy(copies = 1) // the list on screen; the file has 2 by now
+        assertEquals(listOf(Outcome.REMOVED_SOME), outcomes(Change.Remove(Owner.DAD, stale)))
+        assertEquals(sefil.copy(copies = 1), books(Change.Remove(Owner.DAD, stale))[0])
+        assertEquals(2, books(Change.Remove(Owner.DAD, sefil.copy(copies = 5))).size) // fewer than thought: the row goes
+        val three = sefil.copy(copies = 3)
+        assertEquals(1, books(Change.Edit(Owner.DAD, three, three.copy(copies = 2)))[0].copies) // one less, whatever the count is now
+        assertEquals(4, books(Change.Edit(Owner.DAD, stale, stale.copy(copies = 3)))[0].copies)
+        assertEquals(1, books(Change.Edit(Owner.DAD, three, three.copy(copies = 1)))[0].copies) // never none
+    }
+
+    @Test
     fun aMoveIsAnAddThenARemove() {
         val target = ChangeApplier.apply(BookTable(emptyList()), listOf(Change.Add(Owner.ME, sefil)))
         assertEquals(listOf(sefil), target.table.books)
@@ -147,7 +222,7 @@ class ChangeApplierTest {
     fun theSameIdentityTwiceIsCountedRight() {
         // two rows of one book (different shelves): removing one leaves the other findable
         val twice = BookTable(listOf(sefil, sefil.copy(shelf = "B9")))
-        val result = ChangeApplier.apply(twice, listOf(Change.Remove(Owner.DAD, sefil), Change.Add(Owner.DAD, sefil.copy(copies = 1))))
+        val result = ChangeApplier.apply(twice, listOf(Change.Remove(Owner.DAD, sefil), Change.Add(Owner.DAD, sefil.copy(copies = 1, shelf = ""))))
         assertEquals(listOf(sefil.copy(shelf = "B9", copies = 3)), result.table.books)
     }
 

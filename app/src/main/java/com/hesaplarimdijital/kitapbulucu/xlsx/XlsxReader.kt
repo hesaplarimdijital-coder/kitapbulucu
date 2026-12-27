@@ -7,6 +7,7 @@ import java.io.ByteArrayOutputStream
 import java.io.IOException
 import java.io.InputStream
 import java.math.BigDecimal
+import java.math.MathContext
 import java.util.SortedMap
 import java.util.TreeMap
 import java.util.zip.ZipInputStream
@@ -25,11 +26,38 @@ object XlsxReader {
     private const val SHARED_STRINGS = "xl/sharedStrings.xml"
     private const val STYLES = "xl/styles.xml"
 
-    fun read(input: InputStream): Workbook {
+    private val CELL_LESS_SHEETS = listOf("xl/chartsheets/", "xl/dialogsheets/", "xl/macrosheets/")
+
+    fun read(source: InputStream): Workbook {
+        val bytes = try {
+            source.use { it.readBytes() }
+        } catch (e: IOException) {
+            throw SpreadsheetException(SpreadsheetException.Reason.DAMAGED, "Workbook could not be read", e)
+        }
+        if (FileKinds.detect(bytes) == FileKind.XLSX && !endsWithDirectory(bytes)) {
+            throw SpreadsheetException(SpreadsheetException.Reason.DAMAGED, "Workbook is cut off")
+        }
+        return read(bytes)
+    }
+
+    /**
+     * A complete zip ends with its directory. The stream reader below never looks at it and takes a
+     * file cut between two parts for a complete one with fewer parts, that is a list without books.
+     */
+    private fun endsWithDirectory(bytes: ByteArray): Boolean =
+        (bytes.size - DIRECTORY_END.size downTo maxOf(0, bytes.size - DIRECTORY_END_REACH)).any { start ->
+            DIRECTORY_END.indices.all { bytes[start + it] == DIRECTORY_END[it] }
+        }
+
+    private val DIRECTORY_END = byteArrayOf(0x50, 0x4B, 0x05, 0x06)
+    /** The 22 bytes of the end record and the longest comment that may follow it. */
+    private const val DIRECTORY_END_REACH = 22 + 65_535
+
+    private fun read(bytes: ByteArray): Workbook {
         val parts = HashMap<String, ByteArray>()
         var sawExcelPart = false
         try {
-            ZipInputStream(input).use { zip ->
+            ZipInputStream(bytes.inputStream()).use { zip ->
                 generateSequence { zip.nextEntry }.forEach { entry ->
                     val name = entry.name.removePrefix("/")
                     if (name.startsWith("xl/")) sawExcelPart = true
@@ -58,8 +86,11 @@ object XlsxReader {
             val sheets = sheetRefs.mapIndexed { index, ref ->
                 val target = targets[ref.relationshipId]?.let(::normalizeTarget)
                     ?: "xl/worksheets/sheet${index + 1}.xml"
+                // a chart on its own sheet has no cells; "chartsheets/sheet1.xml" is not "worksheets/sheet1.xml"
+                if (CELL_LESS_SHEETS.any { target.startsWith(it) }) return@mapIndexed Sheet(ref.name, emptyList())
                 val xml = parts[target] ?: parts.entries.firstOrNull { it.key.endsWith("/" + target.substringAfterLast('/')) }?.value
-                Sheet(ref.name, if (xml == null) emptyList() else parseSheet(xml, shared, styles, date1904))
+                    ?: throw SpreadsheetException(SpreadsheetException.Reason.DAMAGED, "$target is missing")
+                Sheet(ref.name, parseSheet(xml, shared, styles, date1904))
             }
             Workbook(sheets)
         } catch (e: XmlPullParserException) {
@@ -93,7 +124,7 @@ object XlsxReader {
         var date1904 = false
         forEachStartTag(parser) { name ->
             when (name) {
-                "sheet" -> sheets.add(SheetRef(parser.attr("name") ?: "Sayfa${sheets.size + 1}", parser.attr("id")))
+                "sheet" -> sheets.add(SheetRef(parser.attr("name")?.let(XmlText::unescapeExcel) ?: "Sayfa${sheets.size + 1}", parser.attr("id")))
                 "workbookPr" -> date1904 = parser.attr("date1904").let { it == "1" || it == "true" }
             }
         }
@@ -163,7 +194,7 @@ object XlsxReader {
                 XmlPullParser.TEXT -> if (inText) text.append(parser.text)
                 XmlPullParser.END_TAG -> when (parser.name) {
                     "t" -> inText = false
-                    "si" -> { strings.add(text.toString()); inItem = false }
+                    "si" -> { strings.add(XmlText.unescapeExcel(text.toString())); inItem = false }
                 }
             }
             event = parser.next()
@@ -232,7 +263,7 @@ object XlsxReader {
     private fun cellText(type: String?, raw: String, shared: List<String>, dateFormat: String?, date1904: Boolean): String =
         when (type) {
             "s" -> shared.getOrNull(raw.trim().toIntOrNull() ?: -1).orEmpty()
-            "inlineStr", "str" -> raw
+            "inlineStr", "str" -> XmlText.unescapeExcel(raw)
             "b" -> if (raw.trim() == "1") "DOĞRU" else "YANLIŞ"
             "e" -> ""
             "d" -> raw.trim() // ISO 8601 as stored; rare in practice
@@ -248,9 +279,11 @@ object XlsxReader {
         }
         if (dateFormat != null) {
             val serial = number.toDouble()
-            if (serial >= 0) return DateFormats.serialToText(serial, date1904, dateFormat)
+            if (DateFormats.isDateSerial(serial, date1904)) return DateFormats.serialToText(serial, date1904, dateFormat)
         }
-        return number.stripTrailingZeros().toPlainString()
+        // Excel stores 3.4 as 3.3999999999999999 and shows 15 digits; whole numbers (ISBN) keep them all
+        val shown = if (number.scale() > 0) number.round(MathContext(15)) else number
+        return shown.stripTrailingZeros().toPlainString()
     }
 
     // ------------------------------------------------------------------ parser helpers

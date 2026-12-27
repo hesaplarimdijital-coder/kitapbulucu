@@ -27,6 +27,7 @@ class XlsxWriterTest {
             listOf(" baştaki ve sondaki boşluk ", "  iki  boşluk", "", "", "satır\niçinde\tsekme"),
             listOf("9786050000017", "0012", "007", "3", "1E3"),                               // digits stay digits
             listOf("Emoji 📚 ve 𝔘nicode", "Ağaoğlu", "B2", "abc", "yüz\u0007bir"),              // a surrogate pair stays, a bell is dropped
+            listOf("satır\r\nsonu", "tek\rbaşına", "_x000D_", "1", "_x0041__x005F_x0042_ _xD83D_"),     // line ends and text that looks like Excel's escapes
         )
         val expected = rows.map { row -> row.map { it.replace("\u0007", "") } }
         val bytes = XlsxWriter.write(listOf(SheetSpec("Babam", header, rows, numericColumns = setOf(3))))
@@ -95,6 +96,7 @@ class XlsxWriterTest {
         assertEquals("Babam", XlsxWriter.sheetName("Babam", 0))
         assertEquals("Babam Benim", XlsxWriter.sheetName("Babam / Benim", 0))
         assertEquals("Sayfa2", XlsxWriter.sheetName("  ", 1))
+        assertEquals("Kitap  Listesi ", XlsxWriter.sheetName("Kitap  Listesi ", 0)) // Excel allows it, so it stays
         assertEquals(31, XlsxWriter.sheetName("Çok uzun bir sayfa adı ki Excel otuz bir karakterde keser", 0).length)
         val read = XlsxReader.read(XlsxWriter.write(listOf(SheetSpec("Liste [2026]: *yeni*", header, emptyList()))).inputStream())
         assertEquals("Liste 2026 yeni", read.sheets.single().name)
@@ -103,7 +105,8 @@ class XlsxWriterTest {
     @Test
     fun escapesWhatXmlCannotCarry() {
         assertEquals("Kuyu &amp; Kalem &lt;b&gt; &quot;a&quot;", XmlText.escape("Kuyu & Kalem <b> \"a\""))
-        assertEquals("tab\tnew\nline\r", XmlText.escape("tab\tnew\nline\r"))
+        assertEquals("tab\tnew\nline&#13;", XmlText.escape("tab\tnew\nline\r"))
+        assertEquals("_x005F_x000D_ _x5_", XmlText.escape("_x000D_ _x5_")) // not Excel's escape for a line end
         assertEquals("ab", XmlText.escape("a\u0000\u0001\u001Fb￾￿"))
         assertEquals("📚", XmlText.escape("📚"))
         assertEquals("ab", XmlText.escape("a\uD83Db"))     // a lone high surrogate is dropped

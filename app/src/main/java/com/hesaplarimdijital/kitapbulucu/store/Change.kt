@@ -3,6 +3,7 @@ package com.hesaplarimdijital.kitapbulucu.store
 import com.hesaplarimdijital.kitapbulucu.model.Book
 import com.hesaplarimdijital.kitapbulucu.model.BookList
 import com.hesaplarimdijital.kitapbulucu.model.Owner
+import com.hesaplarimdijital.kitapbulucu.xlsx.XmlText
 import org.json.JSONArray
 import org.json.JSONObject
 import java.util.UUID
@@ -27,9 +28,9 @@ sealed interface Change {
     val list: BookList
 
     /**
-     * [headings] is set only when undo puts a removed wish back: the headings of its [Book.extra]
-     * cells. Such a wish comes back as its own row with everything it held, next to another row of
-     * the same book and with a column that had left the sheet along with it.
+     * [headings] is set only when undo puts a removed row back: the headings of its [Book.extra]
+     * cells. Such a book or wish comes back as its own row with everything it held, next to another row
+     * of the same book and with a column that had left the sheet along with it.
      */
     data class Add(
         override val owner: Owner,
@@ -106,17 +107,19 @@ object ChangeJson {
 
     fun book(json: JSONObject): Book {
         val extra = json.optJSONArray("extra") ?: JSONArray()
+        // a change an older version could not write for such a character gets through now
+        fun text(name: String) = XmlText.writable(json.optString(name))
         return Book(
-            title = json.optString("title"),
-            author = json.optString("author"),
-            shelf = json.optString("shelf"),
+            title = text("title"),
+            author = text("author"),
+            shelf = text("shelf"),
             copies = json.optInt("copies", 1).coerceAtLeast(1),
             signed = json.optBoolean("signed", false),
-            publisher = json.optString("publisher"),
-            year = json.optString("year"),
-            isbn = json.optString("isbn"),
-            note = json.optString("note"),
-            extra = List(extra.length()) { extra.optString(it) },
+            publisher = text("publisher"),
+            year = text("year"),
+            isbn = text("isbn"),
+            note = text("note"),
+            extra = List(extra.length()) { XmlText.writable(extra.optString(it)) },
         )
     }
 }

@@ -68,6 +68,7 @@ object LibraryTexts {
             LoadFailure.NOT_A_SPREADSHEET -> R.string.failure_not_a_spreadsheet
             LoadFailure.DAMAGED -> R.string.failure_damaged
             LoadFailure.NO_HEADER -> R.string.failure_no_header
+            LoadFailure.SHEET_GONE -> R.string.failure_sheet_gone
         },
     )
 
@@ -95,6 +96,7 @@ object LibraryTexts {
             ChangeApplier.Outcome.EDITED_LOOSE_MATCH -> resources.getString(R.string.landed_loose_edit, title)
             ChangeApplier.Outcome.ADDED_INSTEAD_OF_EDIT -> resources.getString(R.string.landed_added_instead, title)
             ChangeApplier.Outcome.ALREADY_GONE -> resources.getString(R.string.landed_already_gone, title)
+            ChangeApplier.Outcome.REMOVED_SOME -> resources.getString(R.string.landed_removed_some, title)
             ChangeApplier.Outcome.APPLIED -> title
         }
     }

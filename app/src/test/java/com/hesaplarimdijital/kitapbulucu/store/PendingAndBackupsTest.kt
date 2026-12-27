@@ -40,7 +40,7 @@ class PendingAndBackupsTest {
         assertEquals(listOf(add, remove), second.forOwner(Owner.ME))
         second.remove(listOf(add.id, remove.id))
         assertEquals(listOf(edit), PendingChanges(file).all())
-        second.clear(Owner.DAD)
+        second.discard(second.forOwner(Owner.DAD).map { it.id })
         assertFalse(file.exists()) // nothing pending, nothing on disk
         assertEquals(emptyList<Change>(), PendingChanges(file).all())
     }
@@ -88,7 +88,7 @@ class PendingAndBackupsTest {
         val chained = Change.Remove(Owner.DAD, book, waitFor = waiting.id)
         val unrelated = Change.Edit(Owner.DAD, book, book.copy(note = "x"))
         pending.addAll(listOf(add, waiting, chained, unrelated))
-        pending.clear(Owner.ME)
+        pending.discard(pending.forOwner(Owner.ME).map { it.id })
         assertEquals(listOf(unrelated), pending.all())
         assertEquals(listOf(unrelated), PendingChanges(file).all())
 
@@ -103,6 +103,15 @@ class PendingAndBackupsTest {
         val file = File(folder.root, "pending.json")
         file.writeText("""{"changes":[{"type":"teleport","owner":"ME","id":"x"},{"type":"remove","owner":"DAD","id":"y","waitFor":"x","before":{"title":"Kar"}},{"type":"remove","owner":"DAD","id":"z","waitFor":"written","before":{"title":"Kül"}}]}""")
         assertEquals(listOf("z"), PendingChanges(file).all().map { it.id })
+    }
+
+    @Test
+    fun aFullDeviceKeepsTheChangesInMemory() {
+        val file = File(folder.root, "pending.json")
+        File(folder.root, "pending.json.tmp").mkdirs() // the file cannot be written
+        val pending = PendingChanges(file)
+        pending.add(Change.Add(Owner.ME, book))
+        assertEquals(1, pending.all().size)
     }
 
     @Test
@@ -142,11 +151,22 @@ class PendingAndBackupsTest {
     }
 
     @Test
+    fun aBackupMadeAfterTheClockWasSetBackStays() {
+        val backups = Backups(File(folder.root, "backups"))
+        for (i in 1..10) backups.save(Owner.DAD, byteArrayOf(i.toByte()), 1_700_000_000_000L + i * 60_000L)
+        val made = backups.save(Owner.DAD, byteArrayOf(11), 1_600_000_000_000L)
+        assertTrue(made.isFile)
+        assertEquals(10, backups.list(Owner.DAD).size)
+    }
+
+    @Test
     fun twoBackupsInTheSameSecondBothStay() {
         val backups = Backups(File(folder.root, "backups"))
         val a = backups.save(Owner.ME, byteArrayOf(1), 1_700_000_000_000L)
         val b = backups.save(Owner.ME, byteArrayOf(2), 1_700_000_000_000L)
         assertTrue(a.name != b.name)
         assertEquals(2, backups.list(Owner.ME).size)
+        for (i in 3..12) backups.save(Owner.ME, byteArrayOf(i.toByte()), 1_700_000_000_000L)
+        assertEquals((12 downTo 3).toList(), backups.list(Owner.ME).map { it.file.readBytes().single().toInt() }) // newest first, the two oldest gone
     }
 }
