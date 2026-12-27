@@ -7,6 +7,7 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -19,6 +20,17 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
+import androidx.compose.runtime.key
+import androidx.compose.runtime.withFrameNanos
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardCapitalization
+import com.hesaplarimdijital.kitapbulucu.ui.ConfirmDialog
+import com.hesaplarimdijital.kitapbulucu.ui.DialogAction
+import com.hesaplarimdijital.kitapbulucu.ui.ResumedNote
+import com.hesaplarimdijital.kitapbulucu.ui.library.FocusSpot
+import com.hesaplarimdijital.kitapbulucu.ui.library.FocusStop
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
@@ -27,10 +39,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
@@ -45,7 +54,6 @@ import com.hesaplarimdijital.kitapbulucu.model.BookList
 import com.hesaplarimdijital.kitapbulucu.model.Owner
 import com.hesaplarimdijital.kitapbulucu.model.Shelves
 import com.hesaplarimdijital.kitapbulucu.model.Suggestions
-import com.hesaplarimdijital.kitapbulucu.model.Wishes
 import com.hesaplarimdijital.kitapbulucu.store.AppSettings
 import com.hesaplarimdijital.kitapbulucu.store.Change
 import com.hesaplarimdijital.kitapbulucu.store.LibraryStore
@@ -56,8 +64,6 @@ import com.hesaplarimdijital.kitapbulucu.ui.FormField
 import com.hesaplarimdijital.kitapbulucu.ui.PhoneTextButton
 import com.hesaplarimdijital.kitapbulucu.ui.SuggestField
 import com.hesaplarimdijital.kitapbulucu.ui.LibraryTexts
-import desktopkit.components.BannerTone
-import desktopkit.components.StatusBanner
 import com.hesaplarimdijital.kitapbulucu.ui.shelves.ShelfField
 import desktopkit.components.DeskButton
 import desktopkit.components.DeskIcons
@@ -82,14 +88,15 @@ import desktopkit.shell.WidthClass
 fun AddBookScreen(
     store: LibraryStore,
     settings: AppSettings?,
-    initialTitle: String = "",
+    /** What the form holds, and whether it adds, edits or files a bought wish. */
+    state: AddFormState = remember { AddFormState.adding(settings?.me ?: Owner.DAD) },
     focusKey: Int = 0,
-    /** When set, the form edits this book instead of adding one; [actions] saves it. */
-    editing: EditTarget? = null,
+    /** Saves an edit. */
     actions: com.hesaplarimdijital.kitapbulucu.ui.BookActions? = null,
-    onEdited: () -> Unit = {},
-    /** When set, this wish was bought: the form starts from it, and saving also takes it off its to-buy list, then [onEdited]. */
-    bought: EditTarget? = null,
+    /** An edit or a bought wish was saved: the form is over. */
+    onSaved: () -> Unit = {},
+    /** "Vazgeç" and "Kapat"; null hides "Kapat". */
+    onClose: (() -> Unit)? = null,
 ) {
     val states by store.states.collectAsState()
     val catalog by store.shelfCatalog.entries.collectAsState()
@@ -98,23 +105,12 @@ fun AddBookScreen(
     val type = DeskTheme.type
     val dimens = DeskTheme.dimens
     val me = settings?.me
-    var fields by remember(initialTitle, editing, bought) {
-        mutableStateOf(
-            when {
-                editing != null -> AddBookFields.of(editing.owner, editing.book)
-                bought != null -> AddBookFields.of(bought.owner, Wishes.toLibraryBook(bought.book, null))
-                else -> AddBookFields(title = initialTitle, owner = me ?: Owner.DAD)
-            },
-        )
-    }
-    var check by remember { mutableStateOf<AddBookForm.Check?>(null) }
-    var done by rememberSaveable { mutableStateOf<String?>(null) }
-    // a bought wish shows its publisher and note, which would otherwise be filled in out of sight
-    val startWithMore = editing != null || bought != null && (bought.book.publisher.isNotBlank() || bought.book.note.isNotBlank())
-    var showMore by rememberSaveable(startWithMore) { mutableStateOf(startWithMore) }
-    var refused by remember { mutableStateOf(false) }
+    val editing = state.editing
+    val bought = state.bought
+    val fields = state.fields
     val titleFocus = remember { FocusRequester() }
     val shelfFocus = remember { FocusRequester() }
+    val copiesFocus = remember { FocusRequester() }
     // authors and publishers of both lists, collected again only when a list changes, and not on the main thread
     val tables = states.values.mapNotNull { it.table }
     val authorSuggestions by produceState(Suggestions.EMPTY, tables) { value = withContext(Dispatchers.Default) { Suggestions.authors(tables) } }
@@ -123,89 +119,80 @@ fun AddBookScreen(
     val ownerSaved = catalog[fields.owner].orEmpty()
     val shelves = remember(ownerBooks, ownerSaved) { Shelves.overview(ownerBooks, ownerSaved).filterNot { it.isUnshelved } }
     val phone = currentWidthClass() == WidthClass.Compact
-    LaunchedEffect(focusKey, initialTitle) {
+    LaunchedEffect(focusKey, state) {
         // a bought wish only lacks its shelf; on the phone the keyboard would cover the filled form
         if (bought == null) runCatching { titleFocus.requestFocus() } else if (!phone) runCatching { shelfFocus.requestFocus() }
     }
+    // a field that keeps the book from being saved takes the cursor, opened first when it is folded away
+    LaunchedEffect(state.attempts) {
+        when (state.check) {
+            AddBookForm.Check.NeedTitle -> runCatching { titleFocus.requestFocus() }
+            AddBookForm.Check.BadCopies -> {
+                if (!state.showMore) {
+                    state.showMore = true
+                    repeat(2) { withFrameNanos {} }
+                }
+                runCatching { copiesFocus.requestFocus() }
+            }
+            else -> Unit
+        }
+    }
 
-    fun submit(confirmedOther: Boolean = false, confirmedDuplicate: Boolean = false) {
+    fun submit(confirmedDuplicate: Boolean = false) {
+        if (state.finished) return
+        val typed = state.fields
+        state.attempts++
         if (editing != null) {
-            val result = AddBookForm.edited(fields, editing.book)
-            check = result
+            val result = AddBookForm.edited(typed, editing.book)
+            state.check = result
             if (result is AddBookForm.Check.Ready && actions != null) {
-                actions.saveEdit(editing.owner, editing.book, fields.owner, result.book) {
-                    done = resources.getString(R.string.edit_done, result.book.title)
-                    check = null
-                    onEdited()
+                actions.saveEdit(editing.owner, editing.book, typed.owner, result.book) {
+                    state.finish()
+                    onSaved()
                 }
             }
             return
         }
-        val result = AddBookForm.check(fields, me, states.getValue(fields.owner).table, confirmedOther, confirmedDuplicate, bought?.owner)
-        check = result
-        if (result is AddBookForm.Check.Ready && bought != null) {
+        val target = store.state(typed.owner)
+        val result = AddBookForm.check(typed, me, target.table, state.confirmedOther, confirmedDuplicate, bought?.owner, target.isLinked)
+        state.check = result
+        if (result !is AddBookForm.Check.Ready) return
+        if (bought != null) {
             // one step: the book joins the library and the wish leaves the to-buy list, undone together
-            val changes = listOf(Change.Add(fields.owner, result.book), Change.Remove(bought.owner, bought.book, list = BookList.WISHES))
-            refused = !store.submitAll(changes, resources.getString(R.string.undo_wish_bought, result.book.title))
-            if (!refused) onEdited()
+            val changes = listOf(Change.Add(typed.owner, result.book), Change.Remove(bought.owner, bought.book, list = BookList.WISHES))
+            state.refused = !store.submitAll(changes, resources.getString(R.string.undo_wish_bought, result.book.title))
+            if (!state.refused) {
+                state.finish()
+                onSaved()
+            }
             return
         }
-        if (result is AddBookForm.Check.Ready) {
-            store.submit(Change.Add(fields.owner, result.book), resources.getString(R.string.undo_added, result.book.title))
-            done = resources.getString(R.string.add_done, result.book.title, toList(resources, fields.owner))
-            fields = fields.next()
-            check = null
-            runCatching { titleFocus.requestFocus() }
-        }
+        store.submit(Change.Add(typed.owner, result.book), resources.getString(R.string.undo_added, result.book.title))
+        state.next(resources.getString(R.string.add_done, result.book.title, toList(resources, typed.owner)))
+        runCatching { titleFocus.requestFocus() }
     }
 
-    /** The checks' answers: a missing title, a bad count, a book that is already there, the other person's list. */
-    val checkContent: @Composable () -> Unit = {
-        when (val current = check) {
-            AddBookForm.Check.NeedTitle -> Text(stringResource(R.string.add_need_title), style = type.body, color = colors.danger)
-            AddBookForm.Check.BadCopies -> Text(stringResource(R.string.add_bad_copies), style = type.body, color = colors.danger)
-            is AddBookForm.Check.Exists -> StatusBanner(
-                tone = BannerTone.Warning,
-                title = current.existing.title,
-                text = stringResource(
-                    R.string.add_exists,
-                    inList(resources, fields.owner),
-                    if (current.existing.shelf.isBlank()) stringResource(R.string.add_exists_no_shelf) else stringResource(R.string.add_exists_shelf, current.existing.shelf),
-                ),
-                modifier = Modifier.widthIn(max = 760.dp),
-                actionLabel = stringResource(R.string.add_one_more),
-                onAction = { submit(confirmedDuplicate = true) },
-                secondaryActionLabel = stringResource(R.string.add_cancel),
-                onSecondaryAction = { check = null },
-            )
-            is AddBookForm.Check.OtherList -> StatusBanner(
-                tone = BannerTone.Warning,
-                title = current.book.title,
-                text = stringResource(R.string.add_other_confirm, toList(resources, fields.owner)),
-                modifier = Modifier.widthIn(max = 760.dp),
-                actionLabel = stringResource(R.string.add_confirm),
-                onAction = { submit(confirmedOther = true, confirmedDuplicate = true) },
-                secondaryActionLabel = stringResource(R.string.add_cancel),
-                onSecondaryAction = { check = null },
-            )
-            is AddBookForm.Check.OtherWishes -> StatusBanner(
-                tone = BannerTone.Warning,
-                title = current.book.title,
-                text = stringResource(if (bought?.owner == Owner.DAD) R.string.wish_other_list_dad else R.string.wish_other_list_me),
-                modifier = Modifier.widthIn(max = 760.dp),
-                actionLabel = stringResource(R.string.wish_confirm),
-                onAction = { submit(confirmedOther = true, confirmedDuplicate = true) },
-                secondaryActionLabel = stringResource(R.string.add_cancel),
-                onSecondaryAction = { check = null },
-            )
-            else -> Unit
-        }
-        if (refused) Text(stringResource(R.string.wish_refused), style = type.body, color = colors.danger)
+    Questions(state, submit = { duplicate -> submit(confirmedDuplicate = duplicate) })
+
+    val needTitle: @Composable () -> Unit = {
+        if (state.check == AddBookForm.Check.NeedTitle) FormProblem(stringResource(R.string.add_need_title), state.attempts)
     }
+    val badCopies: @Composable () -> Unit = {
+        if (state.check == AddBookForm.Check.BadCopies) FormProblem(stringResource(R.string.add_bad_copies), state.attempts)
+    }
+    val refused: @Composable () -> Unit = {
+        if (state.refused) FormProblem(stringResource(R.string.wish_refused), state.attempts)
+    }
+    // the fold was closed over a field with the cursor: the keys (Esc) still reach the form
+    val fold = remember { FocusSpot() }
+    val toggleMore = {
+        state.showMore = !state.showMore
+        if (!state.showMore) fold.take()
+    }
+    // the shelf is the last field while the details are folded away
+    val shelfAction = if (state.showMore) ImeAction.Next else ImeAction.Done
     val clear = {
-        fields = AddBookFields(owner = fields.owner)
-        check = null
-        done = null
+        state.clear()
         runCatching { titleFocus.requestFocus() }
         Unit
     }
@@ -219,7 +206,7 @@ fun AddBookScreen(
                     primary = { modifier -> BottomPrimaryButton(stringResource(R.string.add_save), { submit() }, modifier, icon = DeskIcons.Check) },
                     secondary = {
                         if (editing != null || bought != null) {
-                            PhoneTextButton(stringResource(R.string.action_cancel), onEdited)
+                            PhoneTextButton(stringResource(R.string.action_cancel), { onClose?.invoke() })
                         } else {
                             PhoneTextButton(stringResource(R.string.add_clear), clear)
                         }
@@ -231,53 +218,56 @@ fun AddBookScreen(
                 Modifier.fillMaxWidth().padding(horizontal = dimens.pagePadding, vertical = dimens.gapM),
                 verticalArrangement = Arrangement.spacedBy(dimens.gapM),
             ) {
-                done?.let { Text(it, style = type.body, color = colors.success) }
+                ResumedNote(state)
+                state.done?.let { Text(it, style = type.body, color = colors.success) }
                 if (bought != null) Text(stringResource(R.string.wish_bought_note), style = type.body, color = colors.textSecondary)
                 FormField(
-                    stringResource(R.string.add_field_title), fields.title, { fields = fields.copy(title = it); done = null },
-                    focusRequester = titleFocus, error = check == AddBookForm.Check.NeedTitle, onEnter = { submit() },
+                    stringResource(R.string.add_field_title), fields.title, { state.fields = state.fields.copy(title = it); state.done = null },
+                    focusRequester = titleFocus, error = state.check == AddBookForm.Check.NeedTitle, onEnter = { submit() },
                 )
-                SuggestField(stringResource(R.string.add_field_author), fields.author, { fields = fields.copy(author = it) }, authorSuggestions, modifier = Modifier.testTag("field-author"), onEnter = { submit() })
+                needTitle()
+                SuggestField(stringResource(R.string.add_field_author), fields.author, { state.fields = state.fields.copy(author = it) }, authorSuggestions, modifier = Modifier.testTag("field-author"), onEnter = { submit() })
                 Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     Text(stringResource(R.string.add_field_owner), style = type.label, color = colors.textSecondary)
                     SegmentedChoice(
                         options = listOf(Owner.DAD to LibraryTexts.ownerLabel(resources, Owner.DAD), Owner.ME to LibraryTexts.ownerLabel(resources, Owner.ME)),
                         selected = fields.owner,
-                        onSelect = { fields = fields.copy(owner = it); check = null },
+                        onSelect = { state.fields = state.fields.copy(owner = it) },
                     )
                 }
                 ShelfField(
-                    stringResource(R.string.add_field_shelf), fields.shelf, { fields = fields.copy(shelf = it) },
+                    stringResource(R.string.add_field_shelf), fields.shelf, { state.fields = state.fields.copy(shelf = it) },
                     shelves = shelves,
-                    modifier = Modifier.fillMaxWidth(), onEnter = { submit() },
+                    modifier = Modifier.fillMaxWidth(), imeAction = shelfAction, onEnter = { submit() },
                 )
                 PhoneTextButton(
                     stringResource(R.string.add_more),
-                    { showMore = !showMore },
-                    icon = if (showMore) DeskIcons.ChevronUp else DeskIcons.ChevronDown,
+                    toggleMore,
+                    icon = if (state.showMore) DeskIcons.ChevronUp else DeskIcons.ChevronDown,
                     primary = true,
                 )
-                AnimatedVisibility(showMore, enter = expandVertically(tween(200)) + fadeIn(tween(200)), exit = shrinkVertically(tween(150)) + fadeOut(tween(150))) {
+                AnimatedVisibility(state.showMore, enter = expandVertically(tween(200)) + fadeIn(tween(200)), exit = shrinkVertically(tween(150)) + fadeOut(tween(150))) {
                     Column(verticalArrangement = Arrangement.spacedBy(dimens.gapM)) {
                         FormField(
-                            stringResource(R.string.add_field_copies), fields.copies, { fields = fields.copy(copies = it.filter(Char::isDigit).take(4)) },
-                            keyboardType = KeyboardType.Number, error = check == AddBookForm.Check.BadCopies, onEnter = { submit() },
+                            stringResource(R.string.add_field_copies), fields.copies, { state.fields = state.fields.copy(copies = it.filter(Char::isDigit).take(4)) },
+                            focusRequester = copiesFocus, keyboardType = KeyboardType.Number, error = state.check == AddBookForm.Check.BadCopies, onEnter = { submit() },
                         )
+                        badCopies()
                         Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                             Text(stringResource(R.string.add_field_signed), style = type.label, color = colors.textSecondary)
                             SegmentedChoice(
                                 options = listOf(false to stringResource(R.string.add_no), true to stringResource(R.string.add_yes)),
                                 selected = fields.signed,
-                                onSelect = { fields = fields.copy(signed = it) },
+                                onSelect = { state.fields = state.fields.copy(signed = it) },
                             )
                         }
-                        SuggestField(stringResource(R.string.add_field_publisher), fields.publisher, { fields = fields.copy(publisher = it) }, publisherSuggestions, modifier = Modifier.testTag("field-publisher"), onEnter = { submit() })
-                        FormField(stringResource(R.string.add_field_year), fields.year, { fields = fields.copy(year = it) }, keyboardType = KeyboardType.Number, onEnter = { submit() })
-                        FormField(stringResource(R.string.add_field_isbn), fields.isbn, { fields = fields.copy(isbn = it) }, keyboardType = KeyboardType.Number, monospace = true, onEnter = { submit() })
-                        FormField(stringResource(R.string.add_field_note), fields.note, { fields = fields.copy(note = it) }, onEnter = { submit() })
+                        SuggestField(stringResource(R.string.add_field_publisher), fields.publisher, { state.fields = state.fields.copy(publisher = it) }, publisherSuggestions, modifier = Modifier.testTag("field-publisher"), onEnter = { submit() })
+                        FormField(stringResource(R.string.add_field_year), fields.year, { state.fields = state.fields.copy(year = it) }, keyboardType = KeyboardType.Number, onEnter = { submit() })
+                        FormField(stringResource(R.string.add_field_isbn), fields.isbn, { state.fields = state.fields.copy(isbn = it) }, keyboardType = KeyboardType.Ascii, capitalization = KeyboardCapitalization.Characters, monospace = true, onEnter = { submit() })
+                        FormField(stringResource(R.string.add_field_note), fields.note, { state.fields = state.fields.copy(note = it) }, imeAction = ImeAction.Done, onEnter = { submit() })
                     }
                 }
-                checkContent()
+                refused()
             }
         }
         return
@@ -289,69 +279,76 @@ fun AddBookScreen(
             Modifier.padding(horizontal = dimens.pagePadding).widthIn(max = 760.dp).fillMaxWidth(),
             verticalArrangement = Arrangement.spacedBy(dimens.gapM),
         ) {
-            done?.let { Text(it, style = type.body, color = colors.success) }
+            ResumedNote(state)
+            state.done?.let { Text(it, style = type.body, color = colors.success) }
             if (bought != null) Text(stringResource(R.string.wish_bought_note), style = type.body, color = colors.textSecondary)
             BoxWithConstraints(Modifier.fillMaxWidth()) {
                 val wide = maxWidth >= 560.dp
                 Column(verticalArrangement = Arrangement.spacedBy(dimens.gapM)) {
                     FormField(
-                        stringResource(R.string.add_field_title), fields.title, { fields = fields.copy(title = it); done = null },
-                        focusRequester = titleFocus, error = check == AddBookForm.Check.NeedTitle, onEnter = { submit() },
+                        stringResource(R.string.add_field_title), fields.title, { state.fields = state.fields.copy(title = it); state.done = null },
+                        focusRequester = titleFocus, error = state.check == AddBookForm.Check.NeedTitle, onEnter = { submit() },
                     )
-                    SuggestField(stringResource(R.string.add_field_author), fields.author, { fields = fields.copy(author = it) }, authorSuggestions, modifier = Modifier.testTag("field-author"), onEnter = { submit() })
+                    needTitle()
+                    SuggestField(stringResource(R.string.add_field_author), fields.author, { state.fields = state.fields.copy(author = it) }, authorSuggestions, modifier = Modifier.testTag("field-author"), onEnter = { submit() })
                     Row(horizontalArrangement = Arrangement.spacedBy(dimens.gapM), verticalAlignment = Alignment.Bottom) {
                         Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                             Text(stringResource(R.string.add_field_owner), style = type.label, color = colors.textSecondary)
                             SegmentedChoice(
                                 options = listOf(Owner.DAD to LibraryTexts.ownerLabel(resources, Owner.DAD), Owner.ME to LibraryTexts.ownerLabel(resources, Owner.ME)),
                                 selected = fields.owner,
-                                onSelect = { fields = fields.copy(owner = it); check = null },
+                                onSelect = { state.fields = state.fields.copy(owner = it) },
                             )
                         }
                         ShelfField(
-                            stringResource(R.string.add_field_shelf), fields.shelf, { fields = fields.copy(shelf = it) },
+                            stringResource(R.string.add_field_shelf), fields.shelf, { state.fields = state.fields.copy(shelf = it) },
                             shelves = shelves,
-                            modifier = Modifier.width(if (wide) 220.dp else 170.dp).focusRequester(shelfFocus), onEnter = { submit() },
+                            modifier = Modifier.width(if (wide) 220.dp else 170.dp).focusRequester(shelfFocus), imeAction = shelfAction, onEnter = { submit() },
                         )
                     }
-                    DeskButton(
-                        stringResource(R.string.add_more),
-                        { showMore = !showMore },
-                        icon = if (showMore) DeskIcons.ChevronUp else DeskIcons.ChevronDown,
-                    )
-                    if (showMore) {
+                    Box {
+                        FocusStop(fold)
+                        DeskButton(
+                            stringResource(R.string.add_more),
+                            toggleMore,
+                            icon = if (state.showMore) DeskIcons.ChevronUp else DeskIcons.ChevronDown,
+                        )
+                    }
+                    if (state.showMore) {
                         Row(horizontalArrangement = Arrangement.spacedBy(dimens.gapM), verticalAlignment = Alignment.Bottom) {
                             FormField(
-                                stringResource(R.string.add_field_copies), fields.copies, { fields = fields.copy(copies = it.filter(Char::isDigit).take(4)) },
-                                modifier = Modifier.width(96.dp), keyboardType = KeyboardType.Number, error = check == AddBookForm.Check.BadCopies, onEnter = { submit() },
+                                stringResource(R.string.add_field_copies), fields.copies, { state.fields = state.fields.copy(copies = it.filter(Char::isDigit).take(4)) },
+                                modifier = Modifier.width(96.dp), focusRequester = copiesFocus, keyboardType = KeyboardType.Number, error = state.check == AddBookForm.Check.BadCopies, onEnter = { submit() },
                             )
                             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                                 Text(stringResource(R.string.add_field_signed), style = type.label, color = colors.textSecondary)
                                 SegmentedChoice(
                                     options = listOf(false to stringResource(R.string.add_no), true to stringResource(R.string.add_yes)),
                                     selected = fields.signed,
-                                    onSelect = { fields = fields.copy(signed = it) },
+                                    onSelect = { state.fields = state.fields.copy(signed = it) },
                                 )
                             }
                         }
-                        SuggestField(stringResource(R.string.add_field_publisher), fields.publisher, { fields = fields.copy(publisher = it) }, publisherSuggestions, modifier = Modifier.testTag("field-publisher"), onEnter = { submit() })
+                        badCopies()
+                        SuggestField(stringResource(R.string.add_field_publisher), fields.publisher, { state.fields = state.fields.copy(publisher = it) }, publisherSuggestions, modifier = Modifier.testTag("field-publisher"), onEnter = { submit() })
                         Row(horizontalArrangement = Arrangement.spacedBy(dimens.gapM)) {
-                            FormField(stringResource(R.string.add_field_year), fields.year, { fields = fields.copy(year = it) }, modifier = Modifier.width(120.dp), keyboardType = KeyboardType.Number, onEnter = { submit() })
-                            FormField(stringResource(R.string.add_field_isbn), fields.isbn, { fields = fields.copy(isbn = it) }, modifier = Modifier.weight(1f), keyboardType = KeyboardType.Number, monospace = true, onEnter = { submit() })
+                            FormField(stringResource(R.string.add_field_year), fields.year, { state.fields = state.fields.copy(year = it) }, modifier = Modifier.width(120.dp), keyboardType = KeyboardType.Number, onEnter = { submit() })
+                            FormField(stringResource(R.string.add_field_isbn), fields.isbn, { state.fields = state.fields.copy(isbn = it) }, modifier = Modifier.weight(1f), keyboardType = KeyboardType.Ascii, capitalization = KeyboardCapitalization.Characters, monospace = true, onEnter = { submit() })
                         }
-                        FormField(stringResource(R.string.add_field_note), fields.note, { fields = fields.copy(note = it) }, onEnter = { submit() })
+                        FormField(stringResource(R.string.add_field_note), fields.note, { state.fields = state.fields.copy(note = it) }, imeAction = ImeAction.Done, onEnter = { submit() })
                     }
                 }
             }
 
-            checkContent()
+            refused()
 
             FlowRow(horizontalArrangement = Arrangement.spacedBy(dimens.gapS), verticalArrangement = Arrangement.spacedBy(dimens.gapS)) {
                 DeskButton(stringResource(R.string.add_save), { submit() }, icon = DeskIcons.Check, primary = true)
                 if (editing != null || bought != null) {
-                    DeskButton(stringResource(R.string.action_cancel), onEdited)
+                    DeskButton(stringResource(R.string.action_cancel), { onClose?.invoke() })
                 } else {
                     DeskButton(stringResource(R.string.add_clear), clear)
+                    if (onClose != null) DeskButton(stringResource(R.string.form_close), onClose)
                 }
             }
             FormKeyHints()
@@ -375,8 +372,70 @@ internal fun FormKeyHints() {
     }
 }
 
-/** The book the form edits (or the bought wish) and the list it is in now. */
-data class EditTarget(val owner: Owner, val book: com.hesaplarimdijital.kitapbulucu.model.Book)
+/**
+ * What only the user can answer before a book is saved, as a dialog like the edit form's: it is seen
+ * wherever the form is scrolled to, Enter agrees and Esc goes back to the form.
+ */
+@Composable
+private fun Questions(state: AddFormState, submit: (confirmedDuplicate: Boolean) -> Unit) {
+    val resources = LocalContext.current.resources
+    val current = state.check
+    val dismiss = { state.check = null }
+    val cancel = DialogAction(stringResource(R.string.add_cancel)) {}
+    val saveToOther = {
+        state.confirmedOther = true
+        submit(true)
+    }
+    // one question may follow another: each is a dialog of its own, with the focus on its button
+    key(current) {
+        when (current) {
+            is AddBookForm.Check.NotLinked -> ConfirmDialog(
+                title = stringResource(R.string.not_linked_title, LibraryTexts.listName(resources, current.owner)),
+                text = stringResource(R.string.not_linked_text),
+                actions = listOf(DialogAction(stringResource(R.string.not_linked_ok), primary = true) {}),
+                onDismiss = dismiss,
+            )
+            is AddBookForm.Check.Exists -> ConfirmDialog(
+                title = current.existing.title,
+                text = stringResource(
+                    R.string.add_exists,
+                    inList(resources, state.fields.owner),
+                    if (current.existing.shelf.isBlank()) stringResource(R.string.add_exists_no_shelf) else stringResource(R.string.add_exists_shelf, current.existing.shelf),
+                ),
+                actions = listOf(DialogAction(stringResource(R.string.add_one_more), primary = true) { submit(true) }, cancel),
+                onDismiss = dismiss,
+            )
+            is AddBookForm.Check.OtherList -> ConfirmDialog(
+                title = current.book.title,
+                text = stringResource(R.string.add_other_confirm, toList(resources, state.fields.owner)),
+                actions = listOf(DialogAction(stringResource(R.string.add_confirm), primary = true, onClick = saveToOther), cancel),
+                onDismiss = dismiss,
+            )
+            is AddBookForm.Check.OtherWishes -> ConfirmDialog(
+                title = current.book.title,
+                text = stringResource(if (state.bought?.owner == Owner.DAD) R.string.wish_other_list_dad else R.string.wish_other_list_me),
+                actions = listOf(DialogAction(stringResource(R.string.wish_confirm), primary = true, onClick = saveToOther), cancel),
+                onDismiss = dismiss,
+            )
+            else -> Unit
+        }
+    }
+}
+
+/**
+ * Why the form was not saved, under the field it is about; scrolled into view on every [attempt],
+ * because "Kaydet" is pinned to the phone's bottom and the field may be anywhere.
+ */
+@Composable
+internal fun FormProblem(text: String, attempt: Int) {
+    val bring = remember { BringIntoViewRequester() }
+    LaunchedEffect(attempt) {
+        // after the field has taken the cursor, which scrolls only the field itself into view
+        withFrameNanos {}
+        runCatching { bring.bringIntoView() }
+    }
+    Text(text, Modifier.bringIntoViewRequester(bring), style = DeskTheme.type.body, color = DeskTheme.colors.danger)
+}
 
 private fun inList(resources: android.content.res.Resources, owner: Owner): String =
     resources.getString(if (owner == Owner.DAD) R.string.list_in_dad else R.string.list_in_me)

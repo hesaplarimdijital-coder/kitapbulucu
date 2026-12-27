@@ -4,6 +4,7 @@ import com.hesaplarimdijital.kitapbulucu.model.Book
 import com.hesaplarimdijital.kitapbulucu.model.BookTable
 import com.hesaplarimdijital.kitapbulucu.model.Owner
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -61,5 +62,45 @@ class AddBookFormTest {
         assertEquals("B1", shelfOf("Istanbulun kedileri", "a hamdi pamir"))
         assertEquals("B2", shelfOf("İstanbul'un Kedileri", "A. Hamdi Pamir")) // the row the copy would join comes first
         assertTrue(AddBookForm.check(AddBookFields(title = "İstanbul'un Kedileri", author = "A. Hamdi Pamir", signed = true), Owner.DAD, table) is AddBookForm.Check.Ready)
+    }
+
+    @Test
+    fun aListWithoutAFileTakesNoBook() {
+        val fields = AddBookFields(title = "Kar Tanesi", owner = Owner.ME)
+        assertEquals(AddBookForm.Check.NotLinked(Owner.ME), AddBookForm.check(fields, Owner.DAD, null, confirmedOther = true, confirmedDuplicate = true, linked = false))
+        // what is wrong in the form itself comes first
+        assertEquals(AddBookForm.Check.NeedTitle, AddBookForm.check(AddBookFields(), Owner.DAD, null, linked = false))
+    }
+
+    @Test
+    fun theFormKnowsWhenSomethingWouldBeLost() {
+        val form = AddFormState.adding(Owner.ME, "Kar")
+        assertFalse("a title from the search is not typed here", form.changed)
+        form.fields = form.fields.copy(owner = Owner.DAD)
+        assertFalse("nor is the list", form.changed)
+        form.fields = form.fields.copy(shelf = "B4")
+        assertTrue(form.changed)
+        form.next("eklendi")
+        assertFalse("saved", form.changed)
+        assertEquals(AddBookFields(owner = Owner.DAD, shelf = "B4"), form.fields)
+        form.fields = form.fields.copy(title = "Kar")
+        form.clear()
+        assertFalse(form.changed)
+
+        val edit = AddFormState.editing(EditTarget(Owner.ME, Book("Kar", "Orhan Pamir")))
+        edit.fields = edit.fields.copy(owner = Owner.DAD)
+        assertTrue("for an edit the list is the move", edit.changed)
+        edit.finish()
+        assertFalse(edit.changed)
+    }
+
+    @Test
+    fun aChangedFieldDropsTheOldAnswer() {
+        val form = AddFormState.adding(Owner.ME, "Kar")
+        form.check = AddBookForm.Check.BadCopies
+        form.refused = true
+        form.fields = form.fields.copy(copies = "2")
+        assertEquals(null, form.check)
+        assertFalse(form.refused)
     }
 }

@@ -10,8 +10,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.relocation.BringIntoViewRequester
-import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Icon
@@ -20,10 +18,8 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
@@ -33,6 +29,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
 import com.hesaplarimdijital.kitapbulucu.R
 import com.hesaplarimdijital.kitapbulucu.model.OwnedBooks
@@ -42,12 +39,15 @@ import com.hesaplarimdijital.kitapbulucu.store.AppSettings
 import com.hesaplarimdijital.kitapbulucu.store.LibraryStore
 import com.hesaplarimdijital.kitapbulucu.ui.BottomActions
 import com.hesaplarimdijital.kitapbulucu.ui.BottomPrimaryButton
+import com.hesaplarimdijital.kitapbulucu.ui.ConfirmDialog
+import com.hesaplarimdijital.kitapbulucu.ui.DialogAction
 import com.hesaplarimdijital.kitapbulucu.ui.FormField
+import com.hesaplarimdijital.kitapbulucu.ui.ResumedNote
+import com.hesaplarimdijital.kitapbulucu.ui.add.FormProblem
 import com.hesaplarimdijital.kitapbulucu.ui.LibraryTexts
 import com.hesaplarimdijital.kitapbulucu.ui.PhoneForm
 import com.hesaplarimdijital.kitapbulucu.ui.PhoneTextButton
 import com.hesaplarimdijital.kitapbulucu.ui.SuggestField
-import com.hesaplarimdijital.kitapbulucu.ui.add.EditTarget
 import com.hesaplarimdijital.kitapbulucu.ui.add.FormKeyHints
 import desktopkit.components.BannerTone
 import desktopkit.components.DeskButton
@@ -62,19 +62,21 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
 /**
- * Adding a book to a to-buy list, or editing one ([editing]): title, author, publisher, note and
+ * Adding a book to a to-buy list, or editing one: title, author, publisher, note and
  * whose list. Under the title it says at once when a library already has the book (he may still
  * want his own copy) and when that list already has it (that one cannot be saved). Saving closes
- * the form ([onClose]); a list that cannot be changed keeps it open and says why.
+ * the form ([onSaved]); a list that cannot be changed keeps it open and says why.
  */
 @Composable
 fun WishFormScreen(
     store: LibraryStore,
     settings: AppSettings?,
     owned: OwnedBooks,
-    initialTitle: String,
-    initialOwner: Owner,
-    editing: EditTarget?,
+    /** What the form holds, and whether it adds or edits. */
+    form: WishFormState,
+    /** The wish was saved: the form is over. */
+    onSaved: () -> Unit,
+    /** "Vazgeç". */
     onClose: () -> Unit,
     focusKey: Int = 0,
 ) {
@@ -84,14 +86,15 @@ fun WishFormScreen(
     val type = DeskTheme.type
     val dimens = DeskTheme.dimens
     val me = settings?.me
-    var fields by remember(initialTitle, editing) { mutableStateOf(if (editing != null) WishFields.of(editing) else WishFields(title = initialTitle, owner = initialOwner)) }
-    var check by remember { mutableStateOf<WishForm.Check?>(null) }
-    var refused by remember { mutableStateOf(false) }
+    val editing = form.editing
+    val fields = form.fields
     val titleFocus = remember { FocusRequester() }
     val tables = states.values.mapNotNull { it.table }
     val authorSuggestions by produceState(Suggestions.EMPTY, tables) { value = withContext(Dispatchers.Default) { Suggestions.authors(tables) } }
     val publisherSuggestions by produceState(Suggestions.EMPTY, tables) { value = withContext(Dispatchers.Default) { Suggestions.publishers(tables) } }
-    LaunchedEffect(focusKey, initialTitle) { runCatching { titleFocus.requestFocus() } }
+    LaunchedEffect(focusKey, form) { runCatching { titleFocus.requestFocus() } }
+    // a title that is missing or already listed takes the cursor
+    LaunchedEffect(form.attempts) { if (form.check == WishForm.Check.NeedTitle || form.check is WishForm.Check.Listed) runCatching { titleFocus.requestFocus() } }
 
     val state = states.getValue(fields.owner)
     // the list left behind when an edit changes whose wish it is must be changeable too
@@ -101,27 +104,46 @@ fun WishFormScreen(
     val inLibraries = remember(owned, fields.title, fields.author) { owned.find(fields.title, fields.author) }
 
     fun submit(confirmedOther: Boolean = false) {
-        if (blocked != null) return
-        val result = WishForm.check(fields, me, state.wishes, editing, confirmedOther)
-        check = result
+        if (blocked != null || form.finished) return
+        val typed = form.fields
+        form.attempts++
+        val result = WishForm.check(typed, me, store.state(typed.owner).wishes, editing, confirmedOther)
+        form.check = result
         if (result !is WishForm.Check.Ready) return
-        val changes = WishForm.changes(fields.owner, result.wish, editing)
+        val changes = WishForm.changes(typed.owner, result.wish, editing)
         val label = when {
             editing == null -> R.string.undo_wish_added
-            editing.owner != fields.owner -> R.string.undo_wish_moved
+            editing.owner != typed.owner -> R.string.undo_wish_moved
             else -> R.string.undo_edited
         }
-        refused = !store.submitAll(changes, resources.getString(label, result.wish.title))
-        if (!refused) onClose()
+        form.refused = !store.submitAll(changes, resources.getString(label, result.wish.title))
+        if (!form.refused) {
+            form.finished = true
+            onSaved()
+        }
+    }
+
+    // a dialog, as every question about the other person's list: seen wherever the form is scrolled to
+    (form.check as? WishForm.Check.OtherList)?.let { current ->
+        ConfirmDialog(
+            title = current.wish.title,
+            text = stringResource(if (current.owner == Owner.DAD) R.string.wish_other_list_dad else R.string.wish_other_list_me),
+            actions = listOf(
+                DialogAction(stringResource(R.string.wish_confirm), primary = true) { submit(confirmedOther = true) },
+                DialogAction(stringResource(R.string.add_cancel)) {},
+            ),
+            onDismiss = { form.check = null },
+        )
     }
 
     val fieldsContent: @Composable () -> Unit = {
+        ResumedNote(form)
         Column(verticalArrangement = Arrangement.spacedBy(dimens.gapS)) {
             FormField(
-                stringResource(R.string.add_field_title), fields.title, { fields = fields.copy(title = it); check = null },
-                focusRequester = titleFocus, error = check == WishForm.Check.NeedTitle || listed, onEnter = { submit() },
+                stringResource(R.string.add_field_title), fields.title, { form.fields = form.fields.copy(title = it) },
+                focusRequester = titleFocus, error = form.check == WishForm.Check.NeedTitle || listed, onEnter = { submit() },
             )
-            if (check == WishForm.Check.NeedTitle) Text(stringResource(R.string.add_need_title), style = type.body, color = colors.danger)
+            if (form.check == WishForm.Check.NeedTitle) FormProblem(stringResource(R.string.add_need_title), form.attempts)
             if (listed) {
                 FormNote(stringResource(if (fields.owner == Owner.DAD) R.string.wish_listed_dad else R.string.wish_listed_me), error = true)
             } else if (duplicate != null) {
@@ -131,41 +153,26 @@ fun WishFormScreen(
             WishTexts.sentences(resources, inLibraries).forEach { FormNote(it) }
         }
         SuggestField(
-            stringResource(R.string.add_field_author), fields.author, { fields = fields.copy(author = it); check = null }, authorSuggestions,
+            stringResource(R.string.add_field_author), fields.author, { form.fields = form.fields.copy(author = it) }, authorSuggestions,
             modifier = Modifier.testTag("field-author"), onEnter = { submit() },
         )
         SuggestField(
-            stringResource(R.string.add_field_publisher), fields.publisher, { fields = fields.copy(publisher = it) }, publisherSuggestions,
+            stringResource(R.string.add_field_publisher), fields.publisher, { form.fields = form.fields.copy(publisher = it) }, publisherSuggestions,
             modifier = Modifier.testTag("field-publisher"), onEnter = { submit() },
         )
-        FormField(stringResource(R.string.add_field_note), fields.note, { fields = fields.copy(note = it) }, modifier = Modifier.testTag("field-note"), onEnter = { submit() })
+        FormField(stringResource(R.string.add_field_note), fields.note, { form.fields = form.fields.copy(note = it) }, modifier = Modifier.testTag("field-note"), imeAction = ImeAction.Done, onEnter = { submit() })
         Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Text(stringResource(R.string.add_field_owner), style = type.label, color = colors.textSecondary)
             SegmentedChoice(
                 options = Owner.entries.map { it to LibraryTexts.ownerLabel(resources, it) },
                 selected = fields.owner,
-                onSelect = { fields = fields.copy(owner = it); check = null },
-            )
-        }
-        (check as? WishForm.Check.OtherList)?.let { current ->
-            // the question must be seen: on the phone it opens below the fields, perhaps under the keyboard
-            val bring = remember { BringIntoViewRequester() }
-            LaunchedEffect(current) { runCatching { bring.bringIntoView() } }
-            StatusBanner(
-                tone = BannerTone.Warning,
-                title = current.wish.title,
-                text = stringResource(if (current.owner == Owner.DAD) R.string.wish_other_list_dad else R.string.wish_other_list_me),
-                modifier = Modifier.widthIn(max = 760.dp).bringIntoViewRequester(bring),
-                actionLabel = stringResource(R.string.wish_confirm),
-                onAction = { submit(confirmedOther = true) },
-                secondaryActionLabel = stringResource(R.string.add_cancel),
-                onSecondaryAction = { check = null },
+                onSelect = { form.fields = form.fields.copy(owner = it) },
             )
         }
         if (blocked != null) {
             StatusBanner(tone = BannerTone.Warning, title = stringResource(R.string.wishes_blocked_title), text = blocked, modifier = Modifier.widthIn(max = 760.dp))
-        } else if (refused) {
-            Text(stringResource(R.string.wish_refused), style = type.body, color = colors.danger)
+        } else if (form.refused) {
+            FormProblem(stringResource(R.string.wish_refused), form.attempts)
         }
     }
     val canSave = blocked == null && !listed

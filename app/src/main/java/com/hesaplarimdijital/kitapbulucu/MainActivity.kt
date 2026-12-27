@@ -24,6 +24,8 @@ import androidx.navigation.compose.rememberNavController
 import com.hesaplarimdijital.kitapbulucu.model.Owner
 import com.hesaplarimdijital.kitapbulucu.store.AutoRefresh
 import com.hesaplarimdijital.kitapbulucu.ui.AppShell
+import com.hesaplarimdijital.kitapbulucu.ui.FormHost
+import com.hesaplarimdijital.kitapbulucu.ui.TextEdits
 import com.hesaplarimdijital.kitapbulucu.ui.rememberFilePicker
 import com.hesaplarimdijital.kitapbulucu.ui.setup.MappingScreen
 import com.hesaplarimdijital.kitapbulucu.ui.setup.SetupScreen
@@ -70,23 +72,35 @@ class MainActivity : ComponentActivity() {
             var addFocus by remember { mutableIntStateOf(0) }
             var wishFocus by remember { mutableIntStateOf(0) }
             var mergeFocus by remember { mutableIntStateOf(0) }
+            var undoCount by remember { mutableIntStateOf(0) }
+            var shortcutsFocus by remember { mutableIntStateOf(0) }
+            // here, not in the shell: setup and column mapping replace the shell for a while
+            val forms = remember { FormHost() }
             var openFile by remember { mutableIntStateOf(0) }
             perform = { id ->
-                AppShortcuts.perform(
-                    id, navigator, prefs,
-                    onRefresh = store::refresh,
-                    onSearch = { searchFocus++ },
-                    onAdd = { addFocus++ },
-                    onAddWish = { wishFocus++ },
-                    onUndo = { store.undo() },
-                    onOpen = { openFile++ },
-                    onMerge = { mergeFocus++ },
-                )
+                // the shell's navigation does not exist yet while setup is open for the first time,
+                // and behind setup or column mapping nobody would see what a shortcut did
+                if ((mapping != null || !settings.setupDone) && id !in AppShortcuts.outsideShell) {
+                    true
+                } else {
+                    AppShortcuts.perform(
+                        id, navigator, prefs,
+                        onRefresh = store::refresh,
+                        onSearch = { searchFocus++ },
+                        onAdd = { addFocus++ },
+                        onAddWish = { wishFocus++ },
+                        onUndo = { undoCount++ },
+                        onOpen = { openFile++ },
+                        onMerge = { mergeFocus++ },
+                        onScreen = forms::leave,
+                        onShortcutList = { shortcutsFocus++ },
+                    )
+                }
             }
             DesktopKitRoot(prefs, fonts = AppFonts.desk, colors = { AppPalette.warm(it, prefs.accent) }) { widthClass ->
                 val picker = rememberFilePicker(store)
-                // Ctrl+O: choose the file of this device's own list again
-                LaunchedEffect(openFile) { if (openFile > 0) picker.pick(settings.me ?: Owner.DAD) }
+                // Ctrl+O: choose the file of this device's own list again; before setup asked whose it is there is none
+                LaunchedEffect(openFile) { if (openFile > 0) settings.me?.let(picker::pick) }
                 val mappingOwner = mapping
                 when {
                     // outside the shell: the same larger text on tablet and DeX as the shell sets
@@ -94,7 +108,11 @@ class MainActivity : ComponentActivity() {
                     !settings.setupDone -> LargeWindowText(widthClass) {
                         SetupScreen(store, settings, picker, onMap = { mapping = it }, onDone = { settings.updateSetupDone(true) })
                     }
-                    else -> AppShell(prefs, widthClass, navController, store, settings, picker, onMap = { mapping = it }, onShortcut = { perform(it) }, searchFocus = searchFocus, addFocus = addFocus, wishFocus = wishFocus, mergeFocus = mergeFocus)
+                    else -> AppShell(
+                        prefs, widthClass, navController, store, settings, picker, onMap = { mapping = it }, onShortcut = { perform(it) },
+                        searchFocus = searchFocus, addFocus = addFocus, wishFocus = wishFocus, mergeFocus = mergeFocus,
+                        undoCount = undoCount, shortcutsFocus = shortcutsFocus, forms = forms,
+                    )
                 }
             }
         }
@@ -113,8 +131,24 @@ class MainActivity : ComponentActivity() {
     }
 
     /** Ctrl/Alt/Meta chords and F keys only: plain keys must keep typing into text fields. */
-    override fun dispatchKeyEvent(event: KeyEvent): Boolean =
-        AppShortcuts.registry.matchNative(event)?.let { perform(it.id) } == true || super.dispatchKeyEvent(event)
+    override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        val shortcut = AppShortcuts.registry.matchNative(event)
+        if (shortcut?.id == AppShortcuts.UNDO) return undoKey(event)
+        return shortcut?.let { perform(it.id) } == true || super.dispatchKeyEvent(event)
+    }
+
+    /**
+     * Ctrl+Z belongs to the text field with the cursor: it takes back typing. Only when the field had
+     * nothing to take back, and the toast that offers Ctrl+Z for the last library change is still on
+     * screen, that change is undone: on Ara the cursor never leaves the search field. Without a field
+     * the key always means the library.
+     */
+    private fun undoKey(event: KeyEvent): Boolean {
+        val edits = TextEdits.count
+        val taken = super.dispatchKeyEvent(event)
+        if (taken && (TextEdits.count != edits || App.store(this).lastStep.value == null)) return true
+        return perform(AppShortcuts.UNDO)
+    }
 
     /** Meta+/ (or the system's keyboard shortcuts screen) lists the same table. */
     override fun onProvideKeyboardShortcuts(data: MutableList<KeyboardShortcutGroup>, menu: Menu?, deviceId: Int) {

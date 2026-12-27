@@ -2,6 +2,8 @@ package com.hesaplarimdijital.kitapbulucu.ui
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
@@ -16,9 +18,17 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.snapshotFlow
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
+import androidx.compose.material3.Text
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.navigation.NavHostController
@@ -33,16 +43,19 @@ import com.hesaplarimdijital.kitapbulucu.store.LoadStatus
 import com.hesaplarimdijital.kitapbulucu.store.StoreNotice
 import com.hesaplarimdijital.kitapbulucu.store.WriteFailure
 import com.hesaplarimdijital.kitapbulucu.ui.add.AddBookScreen
-import com.hesaplarimdijital.kitapbulucu.ui.add.EditTarget
+import com.hesaplarimdijital.kitapbulucu.ui.add.AddFormState
+import com.hesaplarimdijital.kitapbulucu.ui.importing.ImportFormState
 import com.hesaplarimdijital.kitapbulucu.ui.importing.ImportScreen
 import com.hesaplarimdijital.kitapbulucu.ui.library.LibraryScreen
 import com.hesaplarimdijital.kitapbulucu.ui.shelves.ShelfTarget
 import com.hesaplarimdijital.kitapbulucu.ui.shelves.ShelvesScreen
 import com.hesaplarimdijital.kitapbulucu.ui.wishes.WishActions
 import com.hesaplarimdijital.kitapbulucu.ui.wishes.WishFormScreen
+import com.hesaplarimdijital.kitapbulucu.ui.wishes.WishFormState
 import com.hesaplarimdijital.kitapbulucu.ui.wishes.WishesScreen
 import com.hesaplarimdijital.kitapbulucu.ui.wishes.rememberWishesView
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.LocalOnBackPressedDispatcherOwner
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedContentTransitionScope
 import androidx.compose.animation.ContentTransform
@@ -82,7 +95,11 @@ import desktopkit.settings.ShortcutListSection
 import desktopkit.shell.CompactTopBar
 import desktopkit.shell.DesktopShell
 import desktopkit.shell.HideBottomNavigation
+import desktopkit.shell.KeyCap
 import desktopkit.shell.NavItem
+import desktopkit.shell.OnReselect
+import desktopkit.shell.ShellNavigator
+import desktopkit.shell.currentWidthClass
 import desktopkit.shell.NavSection
 import desktopkit.shell.ShellSpec
 import desktopkit.shell.TopBarBackIcon
@@ -90,7 +107,10 @@ import desktopkit.shell.WidthClass
 import desktopkit.shell.rememberShellContentPadding
 import desktopkit.theme.DeskMotion
 import desktopkit.theme.DeskTheme
+import desktopkit.theme.InputMode
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 /** Top-level screens. The route names never reach the user. */
@@ -104,7 +124,8 @@ object Routes {
 
 /** The form shown over the current screen: a new book (with a title to start from) or an edit. */
 sealed class FormRequest {
-    data class Add(val title: String = "") : FormRequest()
+    /** [owner]: the list on screen, preset as "Kimin"; null is this device's own. */
+    data class Add(val title: String = "", val owner: Owner? = null) : FormRequest()
     data class Edit(val owner: Owner, val book: com.hesaplarimdijital.kitapbulucu.model.Book) : FormRequest()
     /** "Alınacak ekle": a new wish on [owner]'s to-buy list. */
     data class Wish(val owner: Owner, val title: String = "") : FormRequest()
@@ -176,6 +197,12 @@ fun AppShell(
     wishFocus: Int = 0,
     /** Changes on every Ctrl+Shift+O: the merge screen opens. */
     mergeFocus: Int = 0,
+    /** Changes on every "Geri al" (Ctrl+Z, the Edit menu): the last library change is taken back. */
+    undoCount: Int = 0,
+    /** Changes on every Ctrl+/: Settings scrolls to the shortcut list. */
+    shortcutsFocus: Int = 0,
+    /** The open form and the half-filled ones; held outside so that setup and column mapping do not lose them. */
+    forms: FormHost = remember { FormHost() },
     /** For screenshots: the form shown from the start. */
     initialForm: FormRequest? = null,
     /** For screenshots: the merge screen's file and target. */
@@ -190,10 +217,21 @@ fun AppShell(
 ) {
     val spec = rememberAppSpec()
     val resources = LocalContext.current.resources
-    // add or edit form over the current screen; it closes when another screen is chosen
-    var form by remember { mutableStateOf(initialForm) }
+    remember {
+        initialForm?.let { asked ->
+            forms.open(asked, Routes.SEARCH) { if (importPreview != null && it == FormRequest.Import) ImportFormState(importPreview.second, importPreview.first) else it.newState(settings?.me) }
+        }
+    }
+    // the form goes over the screen that is shown; the phone's "Daha fazla" page is not one of ours
+    val openForm = { request: FormRequest ->
+        val route = navController.currentDestination?.route
+        if (route != null && spec.item(route) == null) ShellNavigator(navController).navigate(Routes.SEARCH)
+        forms.open(request, route?.takeIf { spec.item(it) != null } ?: Routes.SEARCH) { it.newState(settings?.me) }
+    }
+    // whose list Kütüphane shows: Ctrl+N there adds to it, as the button does
+    var libraryOwner by remember { mutableStateOf<Owner?>(null) }
     var shelfTarget by remember { mutableStateOf(initialShelf) }
-    val actions = store?.let { rememberBookActions(it, settings) { owner, book -> form = FormRequest.Edit(owner, book) } }
+    val actions = store?.let { rememberBookActions(it, settings) { owner, book -> openForm(FormRequest.Edit(owner, book)) } }
     LaunchedEffect(actions, initialPlace) { if (actions != null && initialPlace != null) actions.placeOnShelf(initialPlace.first, initialPlace.second) }
     // whose to-buy list is shown, and both libraries by title, for telling which wishes are already owned
     val wishesView = rememberWishesView(settings?.me)
@@ -205,16 +243,25 @@ fun AppShell(
     }
     LaunchedEffect(addFocus) {
         // Ctrl+N adds what the screen lists: a wish on Alınacaklar, a book everywhere else
-        if (addFocus > 0) form = if (navController.currentDestination?.route == Routes.WISHES) newWish("") else FormRequest.Add()
+        forms.once("add", addFocus) {
+            openForm(
+                when (navController.currentDestination?.route) {
+                    Routes.WISHES -> newWish("")
+                    Routes.LIBRARY -> FormRequest.Add(owner = libraryOwner)
+                    else -> FormRequest.Add()
+                },
+            )
+        }
     }
-    LaunchedEffect(wishFocus) { if (wishFocus > 0) form = newWish("") }
-    LaunchedEffect(mergeFocus) { if (mergeFocus > 0) form = FormRequest.Import }
-    BackHandler(enabled = form != null) { form = null }
+    LaunchedEffect(wishFocus) { forms.once("wish", wishFocus) { openForm(newWish("")) } }
+    LaunchedEffect(mergeFocus) { forms.once("merge", mergeFocus) { openForm(FormRequest.Import) } }
     val phone = widthClass == WidthClass.Compact
     // "“X” silindi · Geri al" and "MKE'nin listesi güncellendi": the kit's toasts, above the bars
     val toasts = rememberToastState()
     if (store != null) {
-        UndoToasts(store, toasts)
+        val undo = rememberUndo(store, toasts)
+        LaunchedEffect(undoCount) { forms.once("undo", undoCount) { times -> repeat(times) { undo() } } }
+        UndoToasts(store, toasts, undo)
         RefreshToasts(store, toasts)
     }
     DesktopShell(
@@ -225,11 +272,21 @@ fun AppShell(
         onSidebarCollapsedChange = prefs::updateSidebarCollapsed,
         menus = AppShortcuts.registry.menus(resources, perform = onShortcut),
         onSearch = { onShortcut(CommonShortcuts.SEARCH) },
+        searchHint = stringResource(R.string.shortcut_search),
         toasts = toasts,
         // the book dialogs and sheets over the whole shell: phone sheets are drawn in the shell's window
-        overlays = { actions?.Dialogs() },
+        overlays = {
+            actions?.Dialogs()
+            forms.Dialogs()
+        },
     ) { route, navigator ->
-        DisposableEffect(route) { onDispose { form = null } }
+        DisposableEffect(route) { onDispose { forms.leave(route) } }
+        val form = forms.open?.takeIf { it.route == route }
+        // before the form itself: what is open in there (the merge's column step) goes first
+        BackHandler(enabled = form != null, onBack = forms::requestClose)
+        OnReselect { forms.leave(route) }
+        // what the screen under a form had saved (search text, list, sort, scroll, open shelf) is there when it closes
+        val screen = rememberSaveableStateHolder()
         // On the phone the content fills the window and the glass bars lie over it: the notices and
         // the screen start below the top bar, lists run on under the bottom bar (they pad their own
         // ends) and everything else ends above it. Zero on tablet and DeX.
@@ -243,49 +300,21 @@ fun AppShell(
                     targetState = form,
                     modifier = Modifier.fillMaxSize(),
                     transitionSpec = { overlayTransition(phone) },
-                    contentKey = { it?.overlayKey() ?: 0 },
+                    contentKey = { it?.request?.overlayKey() ?: 0 },
                     label = "form overlay",
                 ) { currentForm ->
-                    if (store != null && currentForm == FormRequest.Import) {
-                        OverlayPage(phone, stringResource(R.string.import_title), onClose = { form = null }, clearOfBars) {
-                            ImportScreen(
-                                store,
-                                settings,
-                                onClose = { form = null },
-                                initialFile = importPreview?.first,
-                                initialTarget = importPreview?.second,
-                            )
+                    if (store != null && currentForm != null) {
+                        OverlayPage(phone, stringResource(currentForm.request.pageTitle()), onClose = forms::requestClose, clearOfBars) {
+                            // another form of the same kind starts from the beginning, cursor and all
+                            key(currentForm.state) {
+                                when (val state = currentForm.state) {
+                                    is ImportFormState -> ImportScreen(store, settings, onClose = forms::requestClose, form = state)
+                                    is WishFormState -> WishFormScreen(store, settings, owned, state, onSaved = forms::close, onClose = forms::requestClose, focusKey = addFocus + wishFocus)
+                                    is AddFormState -> AddBookScreen(store, settings, state, focusKey = addFocus, actions = actions, onSaved = forms::close, onClose = forms::requestClose)
+                                }
+                            }
                         }
-                    } else if (store != null && (currentForm is FormRequest.Wish || currentForm is FormRequest.EditWish)) {
-                        val editing = (currentForm as? FormRequest.EditWish)?.let { EditTarget(it.owner, it.wish) }
-                        val adding = currentForm as? FormRequest.Wish
-                        OverlayPage(phone, stringResource(if (editing != null) R.string.wish_edit_title else R.string.wish_add_title), onClose = { form = null }, clearOfBars) {
-                            WishFormScreen(
-                                store,
-                                settings,
-                                owned,
-                                initialTitle = adding?.title.orEmpty(),
-                                initialOwner = adding?.owner ?: wishesView.owner,
-                                editing = editing,
-                                onClose = { form = null },
-                                focusKey = addFocus + wishFocus,
-                            )
-                        }
-                    } else if (store != null && currentForm != null) {
-                        val editing = currentForm is FormRequest.Edit
-                        OverlayPage(phone, stringResource(if (editing) R.string.edit_title else R.string.add_title), onClose = { form = null }, clearOfBars) {
-                            AddBookScreen(
-                                store,
-                                settings,
-                                initialTitle = (currentForm as? FormRequest.Add)?.title.orEmpty(),
-                                focusKey = addFocus,
-                                editing = (currentForm as? FormRequest.Edit)?.let { EditTarget(it.owner, it.book) },
-                                actions = actions,
-                                onEdited = { form = null },
-                                bought = (currentForm as? FormRequest.Bought)?.let { EditTarget(it.owner, it.wish) },
-                            )
-                        }
-                    } else {
+                    } else screen.SaveableStateProvider(route) {
                         when (route) {
                             Routes.SEARCH -> if (store != null) {
                                 // the search field is on the screen; the top bar's search button would only repeat it
@@ -297,8 +326,8 @@ fun AppShell(
                                     openFirst = initialSearchOpen,
                                     openAt = initialSearchOpenAt,
                                     actions = actions,
-                                    onAdd = { title -> form = FormRequest.Add(title) },
-                                    onAddWish = { title -> form = newWish(title) },
+                                    onAdd = { title -> openForm(FormRequest.Add(title)) },
+                                    onAddWish = { title -> openForm(newWish(title)) },
                                 )
                             } else {
                                 MessageScreen(
@@ -312,7 +341,8 @@ fun AppShell(
                             Routes.LIBRARY -> if (store != null && actions != null) {
                                 LibraryScreen(
                                     store, settings, actions, spec.item(route)?.label.orEmpty(),
-                                    onAdd = { form = FormRequest.Add() },
+                                    onAdd = { owner -> openForm(FormRequest.Add(owner = owner)) },
+                                    onOwner = { libraryOwner = it },
                                     onShelf = { owner, shelf ->
                                         shelfTarget = ShelfTarget(owner, shelf)
                                         navigator.navigate(Routes.SHELVES)
@@ -340,9 +370,9 @@ fun AppShell(
                             }
                             Routes.WISHES -> if (store != null && actions != null) {
                                 val wishActions = WishActions(
-                                    onAdd = { form = newWish("") },
-                                    onBought = { owner, wish -> form = FormRequest.Bought(owner, wish) },
-                                    onEdit = { owner, wish -> form = FormRequest.EditWish(owner, wish) },
+                                    onAdd = { openForm(newWish("")) },
+                                    onBought = { owner, wish -> openForm(FormRequest.Bought(owner, wish)) },
+                                    onEdit = { owner, wish -> openForm(FormRequest.EditWish(owner, wish)) },
                                     onDelete = actions::deleteWish,
                                 )
                                 WishesScreen(store, owned, wishesView, wishActions, spec.item(route)?.label.orEmpty(), previewSheet = initialWishSheet)
@@ -355,7 +385,7 @@ fun AppShell(
                                     description = stringResource(R.string.placeholder_wishes_text),
                                 )
                             }
-                            Routes.SETTINGS -> SettingsScreen(prefs, spec.item(route)?.label.orEmpty(), store, settings, picker, onMerge = { form = FormRequest.Import })
+                            Routes.SETTINGS -> SettingsScreen(prefs, spec.item(route)?.label.orEmpty(), store, settings, picker, onMerge = { openForm(FormRequest.Import) }, forms, shortcutsFocus)
                         }
                     }
                 }
@@ -384,12 +414,20 @@ private fun FormRequest.overlayKey(): Int = when (this) {
     is FormRequest.Bought -> 6
 }
 
+private fun FormRequest.pageTitle(): Int = when (this) {
+    is FormRequest.Add, is FormRequest.Bought -> R.string.add_title
+    is FormRequest.Edit -> R.string.edit_title
+    FormRequest.Import -> R.string.import_title
+    is FormRequest.Wish -> R.string.wish_add_title
+    is FormRequest.EditWish -> R.string.wish_edit_title
+}
+
 /**
  * Opening a form: the new page slides up a little and fades in over the screen (phone, the kit's
  * emphasized curves, 300 ms) or just fades in (DeX, 150 ms). Closing: the form slides down and
  * fades out over the screen that is already there (200 ms).
  */
-private fun AnimatedContentTransitionScope<FormRequest?>.overlayTransition(phone: Boolean): ContentTransform {
+private fun AnimatedContentTransitionScope<OpenForm?>.overlayTransition(phone: Boolean): ContentTransform {
     val opening = initialState == null && targetState != null
     val closing = initialState != null && targetState == null
     return when {
@@ -416,20 +454,51 @@ private fun AnimatedContentTransitionScope<FormRequest?>.overlayTransition(phone
 }
 
 /**
- * A form page. On the phone it gets its own top bar (a close button and the form's title; the
- * system back gesture closes it too) and an opaque background so the screen below never shows
- * through. It is a full-screen form there: the shell's bottom navigation is not shown under its
+ * A form page. On the phone and in the rail layout (a narrower tablet window) it gets its own top
+ * bar: a close button and the form's title; the sidebar layout has the title in the page. Esc
+ * goes the way of the system's Back, once nothing inside the form (an open suggestion list) wants
+ * it. On the phone it is a full-screen form with an opaque background, so the screen below never
+ * shows through, and the shell's bottom navigation is not shown under its
  * own "Vazgeç / Kaydet" bar (it used to slide in and out under it while the form scrolled, S-41),
  * so [clearOfBars] only keeps the form above the system bar.
  */
 @Composable
 private fun OverlayPage(phone: Boolean, title: String, onClose: () -> Unit, clearOfBars: Modifier, content: @Composable () -> Unit) {
-    Column(Modifier.fillMaxSize().background(DeskTheme.colors.background)) {
-        if (phone) {
-            CompactTopBar(title = title, onBack = onClose, backIcon = TopBarBackIcon.Close, showSearch = false)
-            HideBottomNavigation()
-        }
+    val back = LocalOnBackPressedDispatcherOwner.current?.onBackPressedDispatcher
+    Column(
+        Modifier
+            .fillMaxSize()
+            .background(DeskTheme.colors.background)
+            .onKeyEvent { event ->
+                val esc = event.key == Key.Escape && event.type == KeyEventType.KeyDown
+                if (esc && event.nativeKeyEvent.repeatCount == 0) back?.onBackPressed() ?: onClose()
+                esc
+            },
+    ) {
+        CompactTopBar(title = title, onBack = onClose, backIcon = TopBarBackIcon.Close, showSearch = false, showOnRail = true)
+        if (phone) HideBottomNavigation()
         Box(Modifier.weight(1f).then(clearOfBars)) { content() }
+    }
+}
+
+/**
+ * Takes back the last library change and says which one it was: once the toast that offered it has
+ * gone, nothing else on the screen would. Says so too when there is nothing to take back.
+ */
+@Composable
+private fun rememberUndo(store: LibraryStore, toasts: ToastState): () -> Unit {
+    val scope = rememberCoroutineScope()
+    val resources = LocalContext.current.resources
+    return remember(store, toasts, resources) {
+        {
+            val label = store.undoLabel.value
+            val text = when {
+                label == null -> resources.getString(R.string.undo_nothing)
+                store.undo() -> resources.getString(R.string.undo_done, label)
+                else -> resources.getString(R.string.undo_refused)
+            }
+            scope.launch { toasts.show(text, durationMillis = UNDONE_TOAST_MILLIS) }
+        }
     }
 }
 
@@ -439,14 +508,14 @@ private fun OverlayPage(phone: Boolean, title: String, onClose: () -> Unit, clea
  * above the bottom bar, on tablet and DeX at the bottom of the window.
  */
 @Composable
-private fun UndoToasts(store: LibraryStore, toasts: ToastState) {
+private fun UndoToasts(store: LibraryStore, toasts: ToastState, onUndo: () -> Unit) {
     val step by store.lastStep.collectAsState()
     val undo = stringResource(R.string.action_undo)
     LaunchedEffect(step) {
         val current = step ?: return@LaunchedEffect
         val result = toasts.show(current.label, actionLabel = undo, shortcut = "Ctrl+Z", durationMillis = UNDO_TOAST_MILLIS)
         if (result == ToastResult.ActionPerformed) {
-            store.undo()
+            onUndo()
         } else if (store.lastStep.value === current) {
             // timed out, closed or replaced by another toast: the bar is over, the step stays undoable
             store.dismissLastStep()
@@ -456,6 +525,9 @@ private fun UndoToasts(store: LibraryStore, toasts: ToastState) {
 
 /** How long the undo toast stays (8 s, as before kit 2.3.0); the kit pauses it under the pointer and the focus. */
 private const val UNDO_TOAST_MILLIS = 8_000L
+
+/** How long "Geri alındı: …" stays (5 s). */
+private const val UNDONE_TOAST_MILLIS = 5_000L
 
 /** How long the "list updated" note stays (5 s). */
 private const val REFRESH_TOAST_MILLIS = 5_000L
@@ -595,10 +667,20 @@ private fun LibraryNotices(store: LibraryStore, picker: FilePicker, onMap: (Owne
 }
 
 @Composable
-private fun SettingsScreen(prefs: DeskPreferences, title: String, store: LibraryStore?, settings: AppSettings?, picker: FilePicker?, onMerge: () -> Unit) {
+private fun SettingsScreen(prefs: DeskPreferences, title: String, store: LibraryStore?, settings: AppSettings?, picker: FilePicker?, onMerge: () -> Unit, forms: FormHost, shortcutsFocus: Int) {
     // on the phone the settings run on under the glass bottom bar
     val shellPadding = rememberShellContentPadding()
     val list = rememberLazyListState()
+    // the phone has neither the keys nor a sidebar; a narrow DeX window has the keys
+    val keyboard = currentWidthClass() != WidthClass.Compact || DeskTheme.inputMode == InputMode.Pointer
+    LaunchedEffect(shortcutsFocus) {
+        var asked = false
+        forms.once("shortcuts", shortcutsFocus) { asked = true }
+        if (asked && keyboard) {
+            val items = snapshotFlow { list.layoutInfo.totalItemsCount }.first { it > 0 }
+            list.animateScrollToItem(items - 1)
+        }
+    }
     // with a mouse (DeX) a thin scrollbar shows where the page is
     LazyColumn(Modifier.fillMaxSize().verticalScrollbar(list), state = list, contentPadding = PaddingValues(bottom = shellPadding.calculateBottomPadding())) {
         item { PageHeader(title) }
@@ -606,7 +688,31 @@ private fun SettingsScreen(prefs: DeskPreferences, title: String, store: Library
         if (store != null) item { DataSection(store, onMerge) }
         item { AppearanceSection(prefs) }
         item { InputSection(prefs) }
-        item { ShortcutListSection(AppShortcuts.registry) }
+        if (keyboard) {
+            item {
+                ShortcutListSection(AppShortcuts.registry)
+                TableKeysSection()
+            }
+        }
+    }
+}
+
+/** The table's single keys: they work in a list only, so they are not in [AppShortcuts]. */
+@Composable
+private fun TableKeysSection() {
+    val keys = listOf(
+        listOf("Enter", "F2") to R.string.table_key_edit,
+        listOf("Del") to R.string.table_key_delete,
+        listOf("Ctrl+A") to R.string.table_key_all,
+        listOf("Esc") to R.string.table_key_none,
+    )
+    SettingsSection(stringResource(R.string.table_keys_title)) {
+        keys.forEach { (caps, label) ->
+            Row(Modifier.fillMaxWidth().heightIn(min = 28.dp), horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text(stringResource(label), style = DeskTheme.type.body, color = DeskTheme.colors.text, modifier = Modifier.weight(1f))
+                caps.forEach { KeyCap(it) }
+            }
+        }
     }
 }
 

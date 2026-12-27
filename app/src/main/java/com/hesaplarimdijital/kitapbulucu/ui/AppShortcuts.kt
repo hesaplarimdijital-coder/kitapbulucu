@@ -33,12 +33,21 @@ object AppShortcuts {
     val Open = Shortcut(OPEN, FileGroup, R.string.shortcut_open, KeyChord(Key.O, ctrl = true))
     val Merge = Shortcut(MERGE, FileGroup, R.string.shortcut_merge, KeyChord(Key.O, ctrl = true, shift = true))
 
+    /** The kit's Ctrl+K under an own name: its label promises commands the app does not have. */
+    val Search = CommonShortcuts.Search.copy(label = R.string.shortcut_search)
+
     val registry = ShortcutRegistry(
         groups = listOf(FileGroup, EditGroup, CommonShortcuts.ViewGroup, CommonShortcuts.HelpGroup),
-        shortcuts = listOf(Add, AddWish, Open, Merge, Undo, Refresh) + CommonShortcuts.all,
+        shortcuts = listOf(Add, AddWish, Open, Merge, Undo, Refresh) + CommonShortcuts.all.map { if (it.id == Search.id) Search else it },
     )
 
-    /** Runs the action of shortcut [id]; false when the id is unknown. */
+    /** What still acts on the setup and column-mapping screens, which are drawn instead of the shell. */
+    val outsideShell = setOf(REFRESH, OPEN)
+
+    /**
+     * Runs the action of shortcut [id]; false when the id is unknown. [onScreen] hears which screen a
+     * shortcut goes to, also when it is the one already open.
+     */
     fun perform(
         id: String,
         navigator: ShellNavigator,
@@ -50,13 +59,20 @@ object AppShortcuts {
         onUndo: () -> Unit = {},
         onOpen: () -> Unit = {},
         onMerge: () -> Unit = {},
+        onScreen: (String) -> Unit = {},
+        onShortcutList: () -> Unit = {},
     ): Boolean {
         when (id) {
             CommonShortcuts.SEARCH -> {
                 navigator.navigate(Routes.SEARCH)
+                onScreen(Routes.SEARCH)
                 onSearch()
             }
-            CommonShortcuts.SETTINGS, CommonShortcuts.SHORTCUT_LIST -> navigator.navigate(Routes.SETTINGS)
+            CommonShortcuts.SETTINGS, CommonShortcuts.SHORTCUT_LIST -> {
+                navigator.navigate(Routes.SETTINGS)
+                onScreen(Routes.SETTINGS)
+                if (id == CommonShortcuts.SHORTCUT_LIST) onShortcutList()
+            }
             CommonShortcuts.TOGGLE_SIDEBAR -> prefs.updateSidebarCollapsed(!prefs.sidebarCollapsed)
             REFRESH -> onRefresh()
             ADD -> onAdd()
