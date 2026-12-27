@@ -876,8 +876,8 @@ class LibraryStore(
 
     /**
      * Writes [owner]'s ready changes. False when they could not be written and the document was not
-     * touched, so that a read shows it as it is. After a write that may have arrived in part the document
-     * is left to the next attempt: read now, a change could show twice, in the file and still waiting.
+     * touched, so that a read shows it as it is. While the end of a write is not known, this one or an earlier
+     * one, the document is left to the next attempt: read now, a change could show twice, in the file and still waiting.
      */
     private suspend fun write(owner: Owner): Boolean {
         val link = links.link(owner) ?: return true
@@ -923,7 +923,8 @@ class LibraryStore(
                     ),
                 )
                 // a file that could not be read needs no second try, except to show its sheets and columns to choose from
-                return outcome.touched || outcome.failure == WriteFailure.CANNOT_READ && outcome.detail !in setOf(LoadFailure.NO_HEADER, LoadFailure.SHEET_GONE)
+                if (outcome.failure == WriteFailure.CANNOT_READ && outcome.detail !in setOf(LoadFailure.NO_HEADER, LoadFailure.SHEET_GONE)) return true
+                return outcome.touched || withContext(io) { unfinishedWrite(owner, link) } != null
             }
             is Written.WishesHeld -> {
                 update(state(owner).copy(wishesBlocked = outcome.blocked, writeFailure = null, pendingChanges = pending.forOwner(owner).size))
@@ -961,6 +962,7 @@ class LibraryStore(
 
     /** On the IO thread. */
     private fun commit(owner: Owner, link: FileLinks.Link, changes: List<Change>, now: Long, hadRows: Boolean): Written {
+        if (!pending.onDisk()) return Written.Failed(WriteFailure.BACKUP)
         repeat(COMMIT_TRIES) { commitOnce(owner, link, changes, now, hadRows)?.let { return it } }
         return Written.Failed(WriteFailure.CANNOT_WRITE)
     }
@@ -974,9 +976,7 @@ class LibraryStore(
             return Written.Failed(WriteFailure.CANNOT_READ, loadFailure(e))
         }
         // the app's own last write may have been cut short: then the file from before it is where to start again
-        // a note none of whose changes waits any more is of a write settled right before the app was killed: its old bytes are history
-        val waiting = pending.all().mapTo(HashSet()) { it.id }
-        val unfinished = journal.load(owner, link.uri.toString())?.takeIf { note -> (note.ids + note.done).let { ids -> ids.isEmpty() || ids.any { it in waiting } } }
+        val unfinished = unfinishedWrite(owner, link)
         val halfWritten = unfinished != null && isHalf(owner, document, unfinished.after)
         val original = if (halfWritten) unfinished!!.before else document
         if (original.isEmpty() && hadRows) return Written.Failed(WriteFailure.CANNOT_READ, LoadFailure.DAMAGED)
@@ -1074,6 +1074,15 @@ class LibraryStore(
         }
         // what the document holds is what the next read compares with, so the app's own write is never "updated"
         return Written.Ok(readBack, readBackHash, parsed, info, table, wishes, landed + landing, applied.surprises + wished.surprises, otherSheets)
+    }
+
+    /**
+     * The note of a write whose end nobody saw. One none of whose changes waits any more is of a write
+     * settled right before the app was killed: its old bytes are history.
+     */
+    private fun unfinishedWrite(owner: Owner, link: FileLinks.Link): WriteJournal.Entry? {
+        val waiting = pending.all().mapTo(HashSet()) { it.id }
+        return journal.load(owner, link.uri.toString())?.takeIf { note -> (note.ids + note.done).let { ids -> ids.isEmpty() || ids.any { it in waiting } } }
     }
 
     /**
