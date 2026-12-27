@@ -478,7 +478,7 @@ class LibraryStore(
                 val written = withContext(io) {
                     try {
                         val bytes = backup.readBytes()
-                        backups.save(owner, documents.readBytes(link.uri), clock())
+                        backups.save(owner, documents.readBytes(link.uri), clock(), keeping = backup)
                         documents.writeBytes(link.uri, bytes)
                         LibraryCache.hashOf(documents.readBytes(link.uri)) == LibraryCache.hashOf(bytes)
                     } catch (e: Exception) {

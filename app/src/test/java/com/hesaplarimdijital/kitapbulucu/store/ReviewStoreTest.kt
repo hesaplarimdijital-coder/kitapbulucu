@@ -283,7 +283,6 @@ class ReviewStoreTest {
     }
 
     /** The oldest backup is chosen; the write fails. It must still be there to try again. */
-    @Ignore("R-6")
     @Test
     fun aFailedRestoreKeepsTheChosenBackup() {
         val store = started(workbook(alfa))

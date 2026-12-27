@@ -14,8 +14,8 @@ class Backups(private val dir: File, private val keep: Int = KEEP) {
 
     class Backup(val file: File, val at: Long)
 
-    /** Saves [bytes] as a backup stamped [at] and drops the oldest beyond [keep]. */
-    fun save(owner: Owner, bytes: ByteArray, at: Long): File {
+    /** Saves [bytes] as a backup stamped [at] and drops the oldest beyond [keep], but never [keeping], the one being put back. */
+    fun save(owner: Owner, bytes: ByteArray, at: Long, keeping: File? = null): File {
         val folder = File(dir, owner.name)
         folder.mkdirs()
         val stamp = FORMAT.format(Date(at))
@@ -23,7 +23,7 @@ class Backups(private val dir: File, private val keep: Int = KEEP) {
         val last = list(owner).filter { it.file.name.startsWith(stamp) }.maxOfOrNull { numberOf(it.file) }
         val target = File(folder, if (last == null) "$stamp.xlsx" else "$stamp-${last + 1}.xlsx")
         target.writeBytes(bytes)
-        prune(owner, target)
+        prune(owner, target, keeping)
         return target
     }
 
@@ -38,8 +38,8 @@ class Backups(private val dir: File, private val keep: Int = KEEP) {
     private fun numberOf(file: File): Int = file.name.drop(STAMP_LENGTH).removeSuffix(".xlsx").removePrefix("-").toIntOrNull() ?: 0
 
     /** Drops the oldest beyond [keep], never the copy just [made] (the device's clock may have been set back). */
-    private fun prune(owner: Owner, made: File) {
-        list(owner).filter { it.file != made }.drop(keep - 1).forEach { it.file.delete() }
+    private fun prune(owner: Owner, made: File, keeping: File?) {
+        list(owner).filter { it.file != made }.drop(keep - 1).filter { it.file != keeping }.forEach { it.file.delete() }
     }
 
     companion object {
