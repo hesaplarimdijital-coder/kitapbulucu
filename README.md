@@ -7,6 +7,28 @@
 - Her yazmadan önce dosya yeniden okunur ve yedeği alınır (son 10 yedek saklanır).
 - Tablet (Samsung DeX, klavye ve fare) ve telefon için tasarlandı.
 
+<p align="center">
+  <img src="app/src/test/screenshots/dex-dark-search-open.png" width="74%" alt="DeX'te klavyeyle arama: kitap kimde, hangi rafta">
+  <img src="app/src/test/screenshots/phone-dark-search-results.png" width="19%" alt="Telefonda arama">
+</p>
+<p align="center">
+  <img src="app/src/test/screenshots/dex-light-library.png" width="74%" alt="DeX'te kütüphane tablosu">
+  <img src="app/src/test/screenshots/phone-light-library-list.png" width="19%" alt="Telefonda kütüphane listesi">
+</p>
+<p align="center">
+  <img src="app/src/test/screenshots/dex-dark-wishes.png" width="74%" alt="DeX'te Alınacaklar">
+  <img src="app/src/test/screenshots/phone-dark-wishes.png" width="19%" alt="Telefonda Alınacaklar">
+</p>
+
+<sub>Ekran görüntüleri otomatik testlerden gelir; kitap adları uydurmadır.</sub>
+
+<details>
+<summary>English summary</summary>
+
+Kitap Bulucu ("Book Finder") is an Android app for a family library kept in two Excel files on Google Drive. It answers one question: do we own this book, who has it, and on which shelf? It runs on phones, tablets and Samsung DeX with touch, keyboard and mouse. It has no internet permission, no account, no ads and no analytics; the spreadsheets stay the source of truth, and every write is preceded by a re-read and a backup. The interface is built on [desktop-kit](https://github.com/hesaplarimdijital-coder/desktop-kit).
+
+</details>
+
 ## Kurulum
 
 1. APK'yı indirin: [kitapbulucu.apk](https://github.com/hesaplarimdijital-coder/kitapbulucu/raw/ci/apk/kitapbulucu.apk).
@@ -47,6 +69,13 @@ Yeni sürüm aynı yoldan kurulur; ayarlar, dosya bağlantıları ve yedekler ka
 Sütunlar: Kitap Adı, Yazar, Raf, Adet, İmzalı, Yayınevi, Yıl, ISBN, Not. Sütunlar adlarından bulunur; sırası ve fazladan sütunlar sorun değildir, tanınmayan sütunlar silinmez. `.xlsx` ve `.csv` okunur; eski `.xls` dosyasını Excel'de ".xlsx olarak kaydet" deyip yeniden seçin.
 
 Alınacaklar listesi aynı dosyada `Alınacaklar` adlı ikinci sayfada durur (Kitap Adı, Yazar, Yayınevi, Not); liste boşken sayfa yazılmaz. Bu sayfa `.csv` dosyada tutulamaz.
+
+## Nasıl geliştirildi
+
+- İş hikâyelere bölündü (şu an 58). Her hikâyenin kabul kriterleri ve durumu [docs/BACKLOG.md](docs/BACKLOG.md) içinde izlenir.
+- 865 otomatik test (arama ve Excel okuyucu için kapsamlı) ve 145 referans ekran görüntüsü. Derleme, testler ve ekran görüntüleri her gönderimde GitHub Actions'ta çalışır.
+- Ürün tanımı, kararlar ve kabul testleri depo sahibine aittir; kod yapay zekâ kodlama ajanlarıyla (Claude Code) yazıldı. Çalışma kuralları [CLAUDE.md](CLAUDE.md) içinde.
+- Sürüm notları: [CHANGELOG.md](CHANGELOG.md).
 
 ## Geliştirme
 
