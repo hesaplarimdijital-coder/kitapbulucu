@@ -18,6 +18,7 @@ import desktopkit.shell.ShellNavigator
 object AppShortcuts {
     const val REFRESH = "kb.refresh"
     const val ADD = "kb.add"
+    const val ADD_WISH = "kb.addWish"
     const val UNDO = "kb.undo"
     const val OPEN = "kb.open"
     const val MERGE = "kb.merge"
@@ -27,13 +28,14 @@ object AppShortcuts {
 
     val Refresh = Shortcut(REFRESH, CommonShortcuts.ViewGroup, R.string.shortcut_refresh, KeyChord(Key.F5))
     val Add = Shortcut(ADD, FileGroup, R.string.shortcut_add, KeyChord(Key.N, ctrl = true))
+    val AddWish = Shortcut(ADD_WISH, FileGroup, R.string.shortcut_wish, KeyChord(Key.N, ctrl = true, shift = true))
     val Undo = Shortcut(UNDO, EditGroup, R.string.shortcut_undo, KeyChord(Key.Z, ctrl = true))
     val Open = Shortcut(OPEN, FileGroup, R.string.shortcut_open, KeyChord(Key.O, ctrl = true))
     val Merge = Shortcut(MERGE, FileGroup, R.string.shortcut_merge, KeyChord(Key.O, ctrl = true, shift = true))
 
     val registry = ShortcutRegistry(
         groups = listOf(FileGroup, EditGroup, CommonShortcuts.ViewGroup, CommonShortcuts.HelpGroup),
-        shortcuts = listOf(Add, Open, Merge, Undo, Refresh) + CommonShortcuts.all,
+        shortcuts = listOf(Add, AddWish, Open, Merge, Undo, Refresh) + CommonShortcuts.all,
     )
 
     /** Runs the action of shortcut [id]; false when the id is unknown. */
@@ -44,6 +46,7 @@ object AppShortcuts {
         onRefresh: () -> Unit = {},
         onSearch: () -> Unit = {},
         onAdd: () -> Unit = {},
+        onAddWish: () -> Unit = {},
         onUndo: () -> Unit = {},
         onOpen: () -> Unit = {},
         onMerge: () -> Unit = {},
@@ -57,6 +60,7 @@ object AppShortcuts {
             CommonShortcuts.TOGGLE_SIDEBAR -> prefs.updateSidebarCollapsed(!prefs.sidebarCollapsed)
             REFRESH -> onRefresh()
             ADD -> onAdd()
+            ADD_WISH -> onAddWish()
             UNDO -> onUndo()
             OPEN -> onOpen()
             MERGE -> onMerge()

@@ -1,0 +1,58 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- To buy: the list of books to buy, its form and "Bought" -->
+<resources>
+    <string name="nav_wishes">To buy</string>
+    <string name="placeholder_wishes_title">Books to buy will be listed here</string>
+    <string name="placeholder_wishes_text">The books you want to buy, and whether either library already has them.</string>
+
+    <string name="wishes_add">Add to buy</string>
+    <string name="shortcut_wish">Add to buy</string>
+    <string name="wishes_count">%1$d to buy</string>
+    <string name="wishes_empty_title">Nothing to buy</string>
+    <string name="wishes_empty_text">Write the books you want to buy here. Look at this list in the bookshop, and move a book you bought into your library with “Bought”.</string>
+    <string name="wishes_hint">Right-click a row (or long-press it) for “Bought” and the other actions. Enter or F2 edits, Del deletes the selected row.</string>
+    <string name="wishes_column_owned">In a library</string>
+
+    <!-- a book one of the libraries already has -->
+    <string name="owned_dad">MKE has it</string>
+    <string name="owned_me">Barış has it</string>
+    <string name="owned_no_shelf">no shelf</string>
+    <string name="wish_owned_dad">MKE\'s library has this book (%1$s).</string>
+    <string name="wish_owned_me">Barış\'s library has this book (%1$s).</string>
+    <string name="wish_owned_shelf">shelf %1$s</string>
+    <string name="wish_owned_no_shelf">shelf not written</string>
+
+    <!-- the form -->
+    <string name="wish_add_title">Add to buy</string>
+    <string name="wish_edit_title">Edit book to buy</string>
+    <string name="wish_listed_dad">This book is already on MKE\'s to-buy list.</string>
+    <string name="wish_listed_me">This book is already on Barış\'s to-buy list.</string>
+    <string name="wish_similar">This list has a book with the same title: %1$s. If it is the same book, do not add it again.</string>
+    <string name="wish_similar_no_author">%1$s (author not written)</string>
+    <string name="wish_other_list_dad">MKE\'s to-buy list will change; it belongs to the other person. Save anyway?</string>
+    <string name="wish_other_list_me">Barış\'s to-buy list will change; it belongs to the other person. Save anyway?</string>
+    <string name="wish_confirm">Yes, save</string>
+    <string name="wish_refused">Not saved: the to-buy list cannot be changed right now.</string>
+
+    <!-- Bought -->
+    <string name="wish_bought">Bought</string>
+    <string name="wish_bought_menu">Bought…</string>
+    <string name="wish_bought_note">Saving adds the book to the library and takes it off the to-buy list.</string>
+
+    <!-- deleting -->
+    <string name="wish_delete_title">Take “%1$s” off the to-buy list?</string>
+
+    <!-- the undo bar -->
+    <string name="undo_wish_added">“%1$s” added to the to-buy list</string>
+    <string name="undo_wish_moved">“%1$s” moved to the other to-buy list</string>
+    <string name="undo_wish_bought">“%1$s” bought</string>
+    <string name="undo_wish_deleted">“%1$s” taken off the to-buy list</string>
+
+    <!-- when the list cannot be changed -->
+    <string name="wishes_blocked_title">This list cannot be changed right now</string>
+    <string name="wishes_blocked_sheet">The “Alınacaklar” sheet in %1$s is not laid out so that the app can write to it. In Excel, keep only one sheet of that name, with Kitap Adı, Yazar, Yayınevi, Not in its first row; then save the file.</string>
+    <string name="wishes_blocked_csv">%1$s is not an .xlsx file; a to-buy list can only be kept in one. Save the file as .xlsx in Excel and choose it in Settings.</string>
+
+    <!-- search: nothing found -->
+    <string name="search_add_wish">Add to buy list</string>
+</resources>

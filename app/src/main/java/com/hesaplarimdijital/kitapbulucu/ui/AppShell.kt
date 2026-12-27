@@ -14,6 +14,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -23,6 +24,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.navigation.NavHostController
 import androidx.navigation.compose.rememberNavController
 import com.hesaplarimdijital.kitapbulucu.R
+import com.hesaplarimdijital.kitapbulucu.model.OwnedBooks
 import com.hesaplarimdijital.kitapbulucu.model.Owner
 import com.hesaplarimdijital.kitapbulucu.store.AppSettings
 import com.hesaplarimdijital.kitapbulucu.store.LibraryStore
@@ -36,6 +38,10 @@ import com.hesaplarimdijital.kitapbulucu.ui.importing.ImportScreen
 import com.hesaplarimdijital.kitapbulucu.ui.library.LibraryScreen
 import com.hesaplarimdijital.kitapbulucu.ui.shelves.ShelfTarget
 import com.hesaplarimdijital.kitapbulucu.ui.shelves.ShelvesScreen
+import com.hesaplarimdijital.kitapbulucu.ui.wishes.WishActions
+import com.hesaplarimdijital.kitapbulucu.ui.wishes.WishFormScreen
+import com.hesaplarimdijital.kitapbulucu.ui.wishes.WishesScreen
+import com.hesaplarimdijital.kitapbulucu.ui.wishes.rememberWishesView
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedContentTransitionScope
@@ -84,12 +90,15 @@ import desktopkit.shell.WidthClass
 import desktopkit.shell.rememberShellContentPadding
 import desktopkit.theme.DeskMotion
 import desktopkit.theme.DeskTheme
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 /** Top-level screens. The route names never reach the user. */
 object Routes {
     const val SEARCH = "search"
     const val LIBRARY = "library"
     const val SHELVES = "shelves"
+    const val WISHES = "wishes"
     const val SETTINGS = "settings"
 }
 
@@ -97,6 +106,11 @@ object Routes {
 sealed class FormRequest {
     data class Add(val title: String = "") : FormRequest()
     data class Edit(val owner: Owner, val book: com.hesaplarimdijital.kitapbulucu.model.Book) : FormRequest()
+    /** "Alınacak ekle": a new wish on [owner]'s to-buy list. */
+    data class Wish(val owner: Owner, val title: String = "") : FormRequest()
+    data class EditWish(val owner: Owner, val wish: com.hesaplarimdijital.kitapbulucu.model.Book) : FormRequest()
+    /** "Aldım": the book form filled from the wish, which leaves its list when the book is saved. */
+    data class Bought(val owner: Owner, val wish: com.hesaplarimdijital.kitapbulucu.model.Book) : FormRequest()
     /** "Excel birleştir" (Ctrl+Shift+O, or from Settings). */
     object Import : FormRequest()
 }
@@ -108,8 +122,9 @@ fun rememberAppSpec(): ShellSpec {
     val search = stringResource(R.string.nav_search)
     val library = stringResource(R.string.nav_library)
     val shelves = stringResource(R.string.nav_shelves)
+    val wishes = stringResource(R.string.nav_wishes)
     val settings = stringResource(R.string.nav_settings)
-    return remember(appName, section, search, library, shelves, settings) {
+    return remember(appName, section, search, library, shelves, wishes, settings) {
         ShellSpec(
             appTitle = appName,
             sections = listOf(
@@ -119,11 +134,15 @@ fun rememberAppSpec(): ShellSpec {
                         NavItem(Routes.SEARCH, search, DeskIcons.Search),
                         NavItem(Routes.LIBRARY, library, AppIcons.Book),
                         NavItem(Routes.SHELVES, shelves, AppIcons.Shelf),
+                        NavItem(Routes.WISHES, wishes, AppIcons.Bag),
                     ),
                 ),
             ),
             footer = NavItem(Routes.SETTINGS, settings, DeskIcons.Settings),
-            bottomBar = listOf(Routes.SEARCH, Routes.LIBRARY, Routes.SHELVES, Routes.SETTINGS),
+            // The kit's bar takes four; Settings goes behind its own "Daha fazla" tab. As a page, not
+            // as the small sheet (MoreStyle.Sheet): in kit 2.9.0 the closed sheet takes the focus once
+            // when the shell appears, and the search field would open without its cursor.
+            bottomBar = listOf(Routes.SEARCH, Routes.LIBRARY, Routes.SHELVES, Routes.WISHES),
         )
     }
 }
@@ -153,6 +172,8 @@ fun AppShell(
     initialSearchOpenAt: Int = -1,
     /** Changes on every Ctrl+N: the add form takes the cursor again. */
     addFocus: Int = 0,
+    /** Changes on every Ctrl+Shift+N: the wish form opens and takes the cursor. */
+    wishFocus: Int = 0,
     /** Changes on every Ctrl+Shift+O: the merge screen opens. */
     mergeFocus: Int = 0,
     /** For screenshots: the form shown from the start. */
@@ -164,6 +185,8 @@ fun AppShell(
     initialShelfQuery: String? = null,
     /** For screenshots: the "Rafa koy…" picker open for these books. */
     initialPlace: Pair<Owner, List<com.hesaplarimdijital.kitapbulucu.model.Book>>? = null,
+    /** For screenshots (phone): the wish whose action sheet starts open. */
+    initialWishSheet: Int? = null,
 ) {
     val spec = rememberAppSpec()
     val resources = LocalContext.current.resources
@@ -172,7 +195,19 @@ fun AppShell(
     var shelfTarget by remember { mutableStateOf(initialShelf) }
     val actions = store?.let { rememberBookActions(it, settings) { owner, book -> form = FormRequest.Edit(owner, book) } }
     LaunchedEffect(actions, initialPlace) { if (actions != null && initialPlace != null) actions.placeOnShelf(initialPlace.first, initialPlace.second) }
-    LaunchedEffect(addFocus) { if (addFocus > 0) form = FormRequest.Add() }
+    // whose to-buy list is shown, and both libraries by title, for telling which wishes are already owned
+    val wishesView = rememberWishesView(settings?.me)
+    val owned = store?.let { rememberOwnedBooks(it) } ?: OwnedBooks.EMPTY
+    // a new wish goes to the list on screen; from any other screen to this device's own
+    val newWish = { title: String ->
+        val onWishes = navController.currentDestination?.route == Routes.WISHES
+        FormRequest.Wish(if (onWishes) wishesView.owner else settings?.me ?: Owner.DAD, title)
+    }
+    LaunchedEffect(addFocus) {
+        // Ctrl+N adds what the screen lists: a wish on Alınacaklar, a book everywhere else
+        if (addFocus > 0) form = if (navController.currentDestination?.route == Routes.WISHES) newWish("") else FormRequest.Add()
+    }
+    LaunchedEffect(wishFocus) { if (wishFocus > 0) form = newWish("") }
     LaunchedEffect(mergeFocus) { if (mergeFocus > 0) form = FormRequest.Import }
     BackHandler(enabled = form != null) { form = null }
     val phone = widthClass == WidthClass.Compact
@@ -221,6 +256,21 @@ fun AppShell(
                                 initialTarget = importPreview?.second,
                             )
                         }
+                    } else if (store != null && (currentForm is FormRequest.Wish || currentForm is FormRequest.EditWish)) {
+                        val editing = (currentForm as? FormRequest.EditWish)?.let { EditTarget(it.owner, it.wish) }
+                        val adding = currentForm as? FormRequest.Wish
+                        OverlayPage(phone, stringResource(if (editing != null) R.string.wish_edit_title else R.string.wish_add_title), onClose = { form = null }, clearOfBars) {
+                            WishFormScreen(
+                                store,
+                                settings,
+                                owned,
+                                initialTitle = adding?.title.orEmpty(),
+                                initialOwner = adding?.owner ?: wishesView.owner,
+                                editing = editing,
+                                onClose = { form = null },
+                                focusKey = addFocus + wishFocus,
+                            )
+                        }
                     } else if (store != null && currentForm != null) {
                         val editing = currentForm is FormRequest.Edit
                         OverlayPage(phone, stringResource(if (editing) R.string.edit_title else R.string.add_title), onClose = { form = null }, clearOfBars) {
@@ -232,6 +282,7 @@ fun AppShell(
                                 editing = (currentForm as? FormRequest.Edit)?.let { EditTarget(it.owner, it.book) },
                                 actions = actions,
                                 onEdited = { form = null },
+                                bought = (currentForm as? FormRequest.Bought)?.let { EditTarget(it.owner, it.wish) },
                             )
                         }
                     } else {
@@ -247,6 +298,7 @@ fun AppShell(
                                     openAt = initialSearchOpenAt,
                                     actions = actions,
                                     onAdd = { title -> form = FormRequest.Add(title) },
+                                    onAddWish = { title -> form = newWish(title) },
                                 )
                             } else {
                                 MessageScreen(
@@ -286,6 +338,23 @@ fun AppShell(
                                     description = stringResource(R.string.placeholder_shelves_text),
                                 )
                             }
+                            Routes.WISHES -> if (store != null && actions != null) {
+                                val wishActions = WishActions(
+                                    onAdd = { form = newWish("") },
+                                    onBought = { owner, wish -> form = FormRequest.Bought(owner, wish) },
+                                    onEdit = { owner, wish -> form = FormRequest.EditWish(owner, wish) },
+                                    onDelete = actions::deleteWish,
+                                )
+                                WishesScreen(store, owned, wishesView, wishActions, spec.item(route)?.label.orEmpty(), previewSheet = initialWishSheet)
+                            } else {
+                                MessageScreen(
+                                    title = stringResource(R.string.placeholder_wishes_title),
+                                    icon = AppIcons.Bag,
+                                    modifier = clearOfBars,
+                                    pageTitle = spec.item(route)?.label,
+                                    description = stringResource(R.string.placeholder_wishes_text),
+                                )
+                            }
                             Routes.SETTINGS -> SettingsScreen(prefs, spec.item(route)?.label.orEmpty(), store, settings, picker, onMerge = { form = FormRequest.Import })
                         }
                     }
@@ -295,11 +364,24 @@ fun AppShell(
     }
 }
 
+/** Both libraries by title (OwnedBooks), built again off the main thread when one of the two tables changes. */
+@Composable
+private fun rememberOwnedBooks(store: LibraryStore): OwnedBooks {
+    val states by store.states.collectAsState()
+    val dad = states.getValue(Owner.DAD).table
+    val me = states.getValue(Owner.ME).table
+    val owned by produceState(OwnedBooks.EMPTY, dad, me) { value = withContext(Dispatchers.Default) { OwnedBooks.of(mapOf(Owner.DAD to dad, Owner.ME to me)) } }
+    return owned
+}
+
 /** Which kind of form a request is: forms of one kind swap in place, a different kind fades through. */
 private fun FormRequest.overlayKey(): Int = when (this) {
     is FormRequest.Add -> 1
     is FormRequest.Edit -> 2
     FormRequest.Import -> 3
+    is FormRequest.Wish -> 4
+    is FormRequest.EditWish -> 5
+    is FormRequest.Bought -> 6
 }
 
 /**

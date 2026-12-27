@@ -76,6 +76,7 @@ import com.hesaplarimdijital.kitapbulucu.search.SearchHit
 import com.hesaplarimdijital.kitapbulucu.search.SearchIndex
 import com.hesaplarimdijital.kitapbulucu.store.LibraryStore
 import com.hesaplarimdijital.kitapbulucu.text.TurkishText
+import com.hesaplarimdijital.kitapbulucu.ui.AppIcons
 import com.hesaplarimdijital.kitapbulucu.ui.LibraryTexts
 import com.hesaplarimdijital.kitapbulucu.ui.PhoneEmptyState
 import com.hesaplarimdijital.kitapbulucu.ui.TouchIcons
@@ -171,6 +172,8 @@ fun SearchScreen(
     openAt: Int = -1,
     actions: com.hesaplarimdijital.kitapbulucu.ui.BookActions? = null,
     onAdd: ((String) -> Unit)? = null,
+    /** "Alınacaklara ekle" under "Kitap ekle" when nothing was found: the wish form with this title. */
+    onAddWish: ((String) -> Unit)? = null,
 ) {
     val index by store.index.collectAsState()
     val states by store.states.collectAsState()
@@ -319,6 +322,14 @@ fun SearchScreen(
                                                 primary = true,
                                                 enabled = onAdd != null,
                                             )
+                                            if (onAddWish != null) {
+                                                DeskButton(
+                                                    stringResource(R.string.search_add_wish),
+                                                    { onAddWish(query) },
+                                                    modifier = Modifier.fillMaxWidth().widthIn(max = 420.dp).defaultMinSize(minHeight = 52.dp),
+                                                    icon = AppIcons.Bag,
+                                                )
+                                            }
                                         }
                                         if (onAdd == null) Text(stringResource(R.string.search_add_later), style = type.labelSmall, color = colors.textTertiary)
                                         if (suggestions.isNotEmpty()) {
@@ -335,6 +346,7 @@ fun SearchScreen(
                                         Text(title, style = TextStyle(fontFamily = Serif, fontWeight = FontWeight.Bold, fontSize = 20.sp), color = colors.text)
                                         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(dimens.gapS)) {
                                             DeskButton(stringResource(R.string.search_add), { onAdd?.invoke(query) }, icon = DeskIcons.Plus, primary = true, enabled = onAdd != null)
+                                            if (onAddWish != null) DeskButton(stringResource(R.string.search_add_wish), { onAddWish(query) }, icon = AppIcons.Bag)
                                             if (onAdd == null) Text(stringResource(R.string.search_add_later), style = type.labelSmall, color = colors.textTertiary)
                                         }
                                         if (suggestions.isNotEmpty()) {

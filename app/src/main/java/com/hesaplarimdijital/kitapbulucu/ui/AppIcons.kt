@@ -25,6 +25,15 @@ object AppIcons {
         )
     }
 
+    /** A shopping bag with its handle: the books to buy. */
+    val Bag: ImageVector by lazy {
+        DeskIcons.build(
+            "Bag",
+            DeskIcons.stroke("M3.5 5.5h9l.8 8H2.7z"),
+            DeskIcons.stroke("M5.7 7.7V4.8a2.3 2.3 0 0 1 4.6 0v2.9"),
+        )
+    }
+
     /** An arrow going down into a tray: another file's books coming in. */
     val Import: ImageVector by lazy {
         DeskIcons.build(
