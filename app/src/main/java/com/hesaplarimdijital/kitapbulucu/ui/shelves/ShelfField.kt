@@ -19,6 +19,7 @@ import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
@@ -42,6 +43,7 @@ fun ShelfField(
     onValueChange: (String) -> Unit,
     shelves: List<ShelfGroup>,
     modifier: Modifier = Modifier,
+    imeAction: ImeAction = ImeAction.Next,
     onEnter: () -> Unit = {},
 ) {
     var open by remember { mutableStateOf(false) }
@@ -65,6 +67,7 @@ fun ShelfField(
                 },
                 capitalization = KeyboardCapitalization.Characters,
                 monospace = true,
+                imeAction = imeAction,
                 onEnter = onEnter,
             )
             DeskIconButton(DeskIcons.ChevronDown, stringResource(R.string.shelf_list_open), { open = true }, enabled = shelves.isNotEmpty())

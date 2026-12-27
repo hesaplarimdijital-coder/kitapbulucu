@@ -48,6 +48,7 @@ import androidx.compose.ui.input.key.type
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -127,7 +128,7 @@ fun ShelfFormDialog(
                     capitalization = KeyboardCapitalization.Characters, monospace = true, error = problem != null, onEnter = saveAndClose,
                 )
                 NameProblemText(problem, code)
-                FormField(stringResource(R.string.shelves_note), note, { note = it.take(MAX_NOTE) }, modifier = Modifier.fillMaxWidth(), onEnter = saveAndClose)
+                FormField(stringResource(R.string.shelves_note), note, { note = it.take(MAX_NOTE) }, modifier = Modifier.fillMaxWidth(), imeAction = ImeAction.Done, onEnter = saveAndClose)
                 DeskButton(stringResource(R.string.shelves_save), saveAndClose, modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp), icon = DeskIcons.Check, primary = true)
             }
             // here, not beside the sheet: the sheet's content is composed where the sheet is drawn,
@@ -153,10 +154,11 @@ fun ShelfFormDialog(
                 capitalization = KeyboardCapitalization.Characters, monospace = true, error = problem != null, onEnter = save,
             )
             NameProblemText(problem, code)
-            FormField(stringResource(R.string.shelves_note), note, { note = it.take(MAX_NOTE) }, modifier = Modifier.fillMaxWidth(), onEnter = save)
+            FormField(stringResource(R.string.shelves_note), note, { note = it.take(MAX_NOTE) }, modifier = Modifier.fillMaxWidth(), imeAction = ImeAction.Done, onEnter = save)
         }
+        // in here: beside the dialog the field does not exist yet, its content is composed in a window of its own
+        if (focusOnOpen) LaunchedEffect(Unit) { runCatching { focus.requestFocus() } }
     }
-    if (focusOnOpen) LaunchedEffect(Unit) { runCatching { focus.requestFocus() } }
 }
 
 /**
@@ -232,7 +234,7 @@ fun ShelfPickerDialog(
                         else -> false
                     }
                 },
-                focusRequester = focus, capitalization = KeyboardCapitalization.Characters, monospace = true,
+                focusRequester = focus, capitalization = KeyboardCapitalization.Characters, monospace = true, imeAction = ImeAction.Search,
                 onEnter = {
                     val chosen = shown.getOrNull(active)
                     when {
@@ -253,8 +255,9 @@ fun ShelfPickerDialog(
                 }
             }
         }
+        // in here, as in the shelf form above
+        LaunchedEffect(Unit) { runCatching { focus.requestFocus() } }
     }
-    LaunchedEffect(Unit) { runCatching { focus.requestFocus() } }
 }
 
 /**
@@ -293,7 +296,7 @@ private fun PhonePicker(
         FormField(
             stringResource(R.string.picker_filter), filter, onFilter,
             modifier = Modifier.fillMaxWidth().padding(horizontal = dimens.pagePadding, vertical = dimens.gapS),
-            capitalization = KeyboardCapitalization.Characters, monospace = true,
+            capitalization = KeyboardCapitalization.Characters, monospace = true, imeAction = ImeAction.Search,
             onEnter = {
                 val chosen = shown.firstOrNull()
                 when {
