@@ -15,7 +15,6 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
-import org.junit.Ignore
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
@@ -102,7 +101,6 @@ class ReviewDeltaTest {
     }
 
     /** The whole list is cut in Excel and pasted into a new sheet; the old sheet stays behind, empty. */
-    @Ignore("D-4")
     @Test
     fun aListMovedToANewSheetIsFollowed() {
         val store = started(sheet("Sayfa1", alfa, beta))

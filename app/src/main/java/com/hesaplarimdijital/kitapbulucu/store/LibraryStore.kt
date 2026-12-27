@@ -803,7 +803,11 @@ class LibraryStore(
         val wanted = view.sheetName?.takeIf { isText || !Wishes.isSheetName(it) } // chosen before the to-buy list existed
         val sheet = if (wanted != null && !isText && candidates.isNotEmpty()) {
             // a chosen sheet stays the list even when it was emptied; renamed, it is the one sheet not seen before
-            candidates.firstOrNull { it.name == wanted } ?: filled.singleOrNull { view.knownSheets == null || it.name !in view.knownSheets }
+            val named = candidates.firstOrNull { it.name == wanted }
+            val unseen = filled.singleOrNull { view.knownSheets == null || it.name !in view.knownSheets }
+            // emptied while one new sheet with book columns came: the list was moved there
+            val moved = unseen?.takeIf { named != null && named.isEmpty && view.knownSheets != null && BookTable.detectHeaderRow(it) >= 0 }
+            moved ?: named ?: unseen
                 ?: return Parsed.Failed(LoadFailure.SHEET_GONE, filled.takeIf { it.isNotEmpty() }?.let { WorkbookPreview(it.map(::firstRows), wanted) })
         } else {
             filled.firstOrNull { it.name == wanted } ?: filled.firstOrNull() ?: candidates.firstOrNull()
