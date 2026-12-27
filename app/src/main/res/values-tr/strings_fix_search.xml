@@ -3,4 +3,6 @@
     <!-- sonuçların altındaki tuş ipuçları (fare ve klavyeyle) -->
     <string name="search_keys_edit">düzenle</string>
     <string name="search_keys_buttons">düğmelere geç</string>
+    <!-- ekran okuyucu için: sonucun menüsünü açar -->
+    <string name="search_actions">İşlemler</string>
 </resources>

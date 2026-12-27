@@ -1,5 +1,6 @@
 package com.hesaplarimdijital.kitapbulucu.ui.search
 
+import android.content.res.Resources
 import desktopkit.shell.keepsKeyboardOpen
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.tween
@@ -59,10 +60,12 @@ import androidx.compose.ui.input.key.onKeyEvent
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.input.key.utf16CodePoint
+import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.TextStyle
@@ -97,10 +100,12 @@ import desktopkit.components.DeskButton
 import desktopkit.components.DeskChip
 import desktopkit.components.DeskIconButton
 import desktopkit.components.DeskIcons
+import desktopkit.components.MenuEntry
 import desktopkit.components.SegmentedChoice
 import desktopkit.components.collectState
 import desktopkit.components.deskClickable
 import desktopkit.components.stateBackground
+import desktopkit.input.ContextMenuArea
 import desktopkit.shell.KeyCap
 import desktopkit.theme.DeskTheme
 import desktopkit.theme.InputMode
@@ -454,6 +459,7 @@ fun SearchScreen(
                                 opened = position == opened,
                                 buttons = buttons,
                                 modifier = rowModifier,
+                                onHighlight = { highlight(position) },
                                 onClick = {
                                     highlight(position)
                                     openedKey = if (openedKey == group.key) null else group.key
@@ -543,8 +549,10 @@ private fun fieldStyle(touch: Boolean): TextStyle = DeskTheme.type.body.copy(fon
  * under the library's name. Opens in place to show the details.
  */
 @Composable
-private fun ResultRow(actions: com.hesaplarimdijital.kitapbulucu.ui.BookActions?, group: BookGroup, selected: Boolean, opened: Boolean, buttons: ButtonFocus, modifier: Modifier, onClick: () -> Unit) {
+private fun ResultRow(actions: com.hesaplarimdijital.kitapbulucu.ui.BookActions?, group: BookGroup, selected: Boolean, opened: Boolean, buttons: ButtonFocus, modifier: Modifier, onHighlight: () -> Unit, onClick: () -> Unit) {
     val colors = DeskTheme.colors
+    val resources = LocalContext.current.resources
+    val clipboard = LocalClipboardManager.current
     val dimens = DeskTheme.dimens
     val touch = DeskTheme.inputMode == InputMode.Touch
     val interaction = remember { MutableInteractionSource() }
@@ -555,52 +563,74 @@ private fun ResultRow(actions: com.hesaplarimdijital.kitapbulucu.ui.BookActions?
         selected -> colors.selection
         else -> stateBackground(state)
     }
-    Column(
-        modifier
-            // opening a row grows it in place
-            .animateContentSize(tween(OPEN_MILLIS))
-            .background(background, shape)
-            .then(if (opened) Modifier.border(1.dp, colors.border, shape) else Modifier)
-            // the cursor stays in the search field; the row is reached with the arrow keys, the
-            // buttons of an opened one with Tab
-            .focusProperties { canFocus = false }
-            .deskClickable(interaction, onClick, role = Role.Button),
+    // a right click offers the details' buttons as a menu; a book held in two places has them only
+    // in its details, one set per place
+    val single = group.holdings.singleOrNull()
+    ContextMenuArea(
+        entries = { if (single == null || actions == null) emptyList() else menuOf(resources, single, actions) { clipboard.setText(AnnotatedString(it)) } },
+        modifier = modifier,
+        enabled = !touch && single != null && actions != null,
+        accessibilityLabel = stringResource(R.string.search_actions),
+        onOpen = onHighlight,
     ) {
-        Row(
-            Modifier.fillMaxWidth().defaultMinSize(minHeight = if (touch) 64.dp else 52.dp).padding(horizontal = dimens.gapM, vertical = dimens.gapS),
-            verticalAlignment = Alignment.CenterVertically,
+        Column(
+            Modifier
+                .fillMaxWidth()
+                // opening a row grows it in place
+                .animateContentSize(tween(OPEN_MILLIS))
+                .background(background, shape)
+                .then(if (opened) Modifier.border(1.dp, colors.border, shape) else Modifier)
+                // the cursor stays in the search field; the row is reached with the arrow keys, the
+                // buttons of an opened one with Tab
+                .focusProperties { canFocus = false }
+                .deskClickable(interaction, onClick, role = Role.Button),
         ) {
-            Column(Modifier.weight(1f)) {
-                Text(
-                    group.title,
-                    style = TextStyle(fontFamily = Serif, fontWeight = FontWeight.Bold, fontSize = 17.sp, lineHeight = 22.sp),
-                    color = if (selected && !opened) colors.onSelection else colors.text,
-                    maxLines = if (opened) 4 else 2,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                if (group.author.isNotBlank()) {
+            Row(
+                Modifier.fillMaxWidth().defaultMinSize(minHeight = if (touch) 64.dp else 52.dp).padding(horizontal = dimens.gapM, vertical = dimens.gapS),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Column(Modifier.weight(1f)) {
                     Text(
-                        TurkishText.upper(group.author),
-                        style = DeskTheme.type.labelSmall.copy(letterSpacing = 0.4.sp),
-                        color = colors.textSecondary,
-                        maxLines = if (opened) 3 else 1,
+                        group.title,
+                        style = TextStyle(fontFamily = Serif, fontWeight = FontWeight.Bold, fontSize = 17.sp, lineHeight = 22.sp),
+                        color = if (selected && !opened) colors.onSelection else colors.text,
+                        maxLines = if (opened) 4 else 2,
                         overflow = TextOverflow.Ellipsis,
                     )
+                    if (group.author.isNotBlank()) {
+                        Text(
+                            TurkishText.upper(group.author),
+                            style = DeskTheme.type.labelSmall.copy(letterSpacing = 0.4.sp),
+                            color = colors.textSecondary,
+                            maxLines = if (opened) 3 else 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                }
+                Spacer(Modifier.width(dimens.gapM))
+                Column(
+                    Modifier.widthIn(max = if (currentWidthClass() == WidthClass.Compact) HoldingsWidthPhone else HoldingsWidth),
+                    horizontalAlignment = Alignment.End,
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    for (hit in group.holdings) HoldingSummary(hit)
                 }
             }
-            Spacer(Modifier.width(dimens.gapM))
-            Column(
-                Modifier.widthIn(max = if (currentWidthClass() == WidthClass.Compact) HoldingsWidthPhone else HoldingsWidth),
-                horizontalAlignment = Alignment.End,
-                verticalArrangement = Arrangement.spacedBy(6.dp),
-            ) {
-                for (hit in group.holdings) HoldingSummary(hit)
-            }
+            if (opened) Details(group, actions, Modifier.padding(start = dimens.gapM, end = dimens.gapM, bottom = dimens.gapM).onFocusChanged { buttons.focused = it.hasFocus })
+            Box(Modifier.fillMaxWidth().height(1.dp).background(if (opened) colors.surface else colors.border))
         }
-        if (opened) Details(group, actions, Modifier.padding(start = dimens.gapM, end = dimens.gapM, bottom = dimens.gapM).onFocusChanged { buttons.focused = it.hasFocus })
-        Box(Modifier.fillMaxWidth().height(1.dp).background(if (opened) colors.surface else colors.border))
     }
 }
+
+/** The actions of a result that is in one place, in the order of the library table's menu. */
+private fun menuOf(resources: Resources, hit: SearchHit, actions: com.hesaplarimdijital.kitapbulucu.ui.BookActions, copy: (String) -> Unit): List<MenuEntry> = listOf(
+    MenuEntry.Item(resources.getString(R.string.action_edit), { actions.edit(hit.owner, hit.book) }, shortcut = "F2"),
+    MenuEntry.Item(resources.getString(R.string.action_delete), { actions.delete(hit.owner, hit.book) }, destructive = true),
+    MenuEntry.Item(resources.getString(R.string.action_move), { actions.move(hit.owner, hit.book) }),
+    MenuEntry.Item(resources.getString(R.string.action_place), { actions.placeOnShelf(hit.owner, listOf(hit.book)) }),
+    MenuEntry.Separator,
+    MenuEntry.Item(resources.getString(R.string.action_copy), { copy(LibraryTexts.copyLine(resources, hit.owner, hit.book)) }),
+)
 
 /** "MKE" (with "İmzalı" beside it) over "Raf C2" or "Raf yazılmamış". */
 @Composable
@@ -630,12 +660,14 @@ private fun HoldingSummary(hit: SearchHit) {
     }
 }
 
-/** Everything the row leaves out, one holding after another. */
+/** Everything the row leaves out, one holding after another, each with what can be done with it. */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun Details(group: BookGroup, actions: com.hesaplarimdijital.kitapbulucu.ui.BookActions?, modifier: Modifier) {
     val colors = DeskTheme.colors
     val dimens = DeskTheme.dimens
     val resources = LocalContext.current.resources
+    val clipboard = LocalClipboardManager.current
     val yes = stringResource(R.string.search_detail_yes)
     Column(modifier, verticalArrangement = Arrangement.spacedBy(dimens.gapM)) {
         for (hit in group.holdings) {
@@ -668,19 +700,27 @@ private fun Details(group: BookGroup, actions: com.hesaplarimdijital.kitapbulucu
                     }
                 }
                 if (actions != null) {
+                    val copy = { clipboard.setText(AnnotatedString(LibraryTexts.copyLine(resources, hit.owner, book))) }
                     Spacer(Modifier.height(dimens.gapS))
                     if (currentWidthClass() == WidthClass.Compact) {
-                        // one tidy line of flat buttons, never wrapped big ones
+                        // flat buttons in tidy columns, never wrapped big ones
                         Box(Modifier.fillMaxWidth().height(1.dp).background(colors.border))
                         Row(Modifier.fillMaxWidth().padding(top = 2.dp), horizontalArrangement = Arrangement.spacedBy(2.dp)) {
                             PhoneTextButton(stringResource(R.string.action_edit), { actions.edit(hit.owner, book) }, Modifier.weight(1f), icon = TouchIcons.Pencil, contentPadding = 4.dp)
+                            PhoneTextButton(stringResource(R.string.action_place), { actions.placeOnShelf(hit.owner, listOf(book)) }, Modifier.weight(1f), icon = AppIcons.Shelf, contentPadding = 4.dp)
                             PhoneTextButton(stringResource(R.string.phone_screens_move), { actions.move(hit.owner, book) }, Modifier.weight(1f), icon = DeskIcons.Convert, contentPadding = 4.dp)
+                        }
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+                            PhoneTextButton(stringResource(R.string.action_copy), copy, Modifier.weight(1f), icon = TouchIcons.Copy, contentPadding = 4.dp)
                             PhoneTextButton(stringResource(R.string.action_delete), { actions.delete(hit.owner, book) }, Modifier.weight(1f), icon = DeskIcons.Delete, danger = true, contentPadding = 4.dp)
+                            Spacer(Modifier.weight(1f))
                         }
                     } else {
-                        Row(horizontalArrangement = Arrangement.spacedBy(dimens.gapS)) {
+                        FlowRow(horizontalArrangement = Arrangement.spacedBy(dimens.gapS), verticalArrangement = Arrangement.spacedBy(dimens.gapS)) {
                             DeskButton(stringResource(R.string.action_edit), { actions.edit(hit.owner, book) })
+                            DeskButton(stringResource(R.string.action_place), { actions.placeOnShelf(hit.owner, listOf(book)) })
                             DeskButton(stringResource(R.string.action_move), { actions.move(hit.owner, book) })
+                            DeskButton(stringResource(R.string.action_copy), copy)
                             DeskButton(stringResource(R.string.action_delete), { actions.delete(hit.owner, book) })
                         }
                     }

@@ -94,6 +94,37 @@ class SearchResultsTest {
     // ---- D-16: the found book by keyboard
 
     @Test
+    fun tabReachesTheActionsOfTheOpenedResult() {
+        app.open("defter", InputMode.Pointer)
+        app.press(KeyEvent.KEYCODE_DPAD_DOWN, KeyEvent.KEYCODE_ENTER)
+        assertTrue(app.isOpen())
+        assertEquals("field", app.focus())
+        val reached = List(5) {
+            app.press(KeyEvent.KEYCODE_TAB)
+            app.focus()
+        }
+        assertEquals(listOf("Düzenle", "Rafa koy…", "Öteki listeye taşı", "Kopyala", "Sil"), reached)
+        repeat(4) { app.press(KeyEvent.KEYCODE_TAB, meta = KeyEvent.META_SHIFT_ON or KeyEvent.META_SHIFT_LEFT_ON) }
+        assertEquals("Düzenle", app.focus())
+        app.press(KeyEvent.KEYCODE_ENTER)
+        assertEquals(listOf("ME Defter 02"), app.edited)
+        app.press(KeyEvent.KEYCODE_TAB, meta = KeyEvent.META_SHIFT_ON or KeyEvent.META_SHIFT_LEFT_ON)
+        assertEquals("field", app.focus())
+    }
+
+    @Test
+    fun lettersTypedOnAButtonGoToTheSearch() {
+        app.open("defter", InputMode.Pointer)
+        app.press(KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_TAB, KeyEvent.KEYCODE_TAB)
+        assertEquals("Rafa koy…", app.focus())
+        app.press(KeyEvent.KEYCODE_0, KeyEvent.KEYCODE_3)
+        assertEquals("defter03", app.query())
+        assertEquals("field", app.focus())
+        app.press(KeyEvent.KEYCODE_DEL, KeyEvent.KEYCODE_DEL)
+        assertEquals("defter", app.query())
+    }
+
+    @Test
     fun arrowsAndEscOnAButtonAreTheSearchKeys() {
         app.open("defter", InputMode.Pointer)
         app.press(KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_TAB)
@@ -146,6 +177,23 @@ class SearchResultsTest {
     }
 
     @Test
+    fun aClickLeavesTheCursorInTheField() {
+        app.open("defter", InputMode.Pointer)
+        mouse("Defter 03")
+        assertTrue(app.isOpen())
+        assertEquals("field", app.focus())
+        app.press(KeyEvent.KEYCODE_0)
+        assertEquals("defter0", app.query())
+        // and so does a click on one of the opened result's buttons
+        mouse("Defter 03")
+        button("Kopyala").performMouseInput { click() }
+        app.settle()
+        assertEquals("field", app.focus())
+        app.press(KeyEvent.KEYCODE_3)
+        assertEquals("defter03", app.query())
+    }
+
+    @Test
     fun typingWorksAfterAQuestionWasClosed() {
         app.open("defter 03", InputMode.Pointer)
         mouse("Defter 03")
@@ -156,6 +204,99 @@ class SearchResultsTest {
         assertEquals("field", app.focus())
         app.press(KeyEvent.KEYCODE_X)
         assertEquals("defter 03x", app.query())
+    }
+
+    @Test
+    fun spacePressesTheButtonInsteadOfTyping() {
+        app.open("defter 03", InputMode.Pointer)
+        app.press(KeyEvent.KEYCODE_ENTER)
+        repeat(4) { app.press(KeyEvent.KEYCODE_TAB) }
+        app.press(KeyEvent.KEYCODE_SPACE)
+        assertEquals("Defter 03 — Deniz Yalın — Barış · Raf A4", clipboard())
+        assertEquals("Kopyala", app.focus())
+        app.press(KeyEvent.KEYCODE_COMMA)
+        assertEquals("defter 03,", app.query())
+    }
+
+    /** The button that had the focus goes away with its book: the next letter still reaches the field. */
+    @Test
+    fun typingWorksAfterTheBookWasDeletedByKeyboard() {
+        app.open("uzun raflı", InputMode.Pointer)
+        app.press(KeyEvent.KEYCODE_ENTER)
+        repeat(5) { app.press(KeyEvent.KEYCODE_TAB) }
+        assertEquals("Sil", app.focus())
+        app.press(KeyEvent.KEYCODE_ENTER)
+        compose.onNodeWithText("2 kopyanın hepsini sil").performClick()
+        app.settle()
+        assertTrue("deleted", app.store.state(Owner.ME).table!!.books.none { it.title == "Uzun Raflı Roman" })
+        assertEquals("field", app.focus())
+        app.press(KeyEvent.KEYCODE_X)
+        assertEquals("uzun raflıx", app.query())
+    }
+
+    // ---- T-12, D-17: the actions of a result
+
+    @Test
+    fun theOpenedResultGoesOnAShelfAndStaysOpen() {
+        app.open("defter 03", InputMode.Pointer)
+        mouse("Defter 03")
+        button("Rafa koy…").performClick()
+        app.settle()
+        compose.onNode(hasText("A2") and hasClickAction()).performClick()
+        app.settle()
+        assertEquals("A2", app.store.state(Owner.ME).table!!.books.single { it.title == "Defter 03" }.shelf)
+        assertTrue("still open, with the new shelf", app.isOpen())
+    }
+
+    @Test
+    fun copyTakesTheLibrarysLine() {
+        app.open("ortak", InputMode.Pointer)
+        mouse("Ortak Kitap")
+        compose.onAllNodes(hasText("Kopyala") and hasClickAction())[1].performClick()
+        assertEquals("Ortak Kitap — Deniz Yalın — Barış · Raf 1B", clipboard())
+    }
+
+    @Test
+    @Config(qualifiers = "tr-w411dp-h891dp-mdpi")
+    fun thePhoneHasTheSameActions() {
+        app.open("defter 03", InputMode.Touch)
+        app.row("Defter 03").performClick()
+        app.settle()
+        for (label in listOf("Düzenle", "Rafa koy…", "Taşı", "Kopyala", "Sil")) {
+            button(label).assertExists()
+            assertEquals(listOf(label), app.drawn(label))
+        }
+        button("Kopyala").performClick()
+        assertEquals("Defter 03 — Deniz Yalın — Barış · Raf A4", clipboard())
+        button("Rafa koy…").performClick()
+        app.settle()
+        assertTrue(app.says("Yeni raf"))
+    }
+
+    @Test
+    fun aRightClickOpensTheActionsAsAMenu() {
+        app.open("defter", InputMode.Pointer)
+        app.row("Defter 04").performMouseInput { rightClick() }
+        app.settle()
+        assertFalse("the row itself stays closed", app.isOpen())
+        for (label in listOf("Düzenle", "Sil", "Öteki listeye taşı", "Rafa koy…", "Kopyala")) button(label).assertExists()
+        button("Düzenle").performClick()
+        app.settle()
+        assertEquals(listOf("ME Defter 04"), app.edited)
+        // the menu went to the row that is highlighted now, and the cursor is where it was
+        assertEquals("field", app.focus())
+        app.press(KeyEvent.KEYCODE_F2)
+        assertEquals("ME Defter 04", app.edited.last())
+        app.press(KeyEvent.KEYCODE_0)
+        assertEquals("defter0", app.query())
+    }
+
+    @Test
+    fun aBookInTwoPlacesHasNoMenu() {
+        app.open("ortak", InputMode.Pointer)
+        app.row("Ortak Kitap").performMouseInput { rightClick() }
+        app.settle()
+        assertFalse(app.says("Rafa koy…") && !app.isOpen())
     }
 
     // ---- D-7: leaving and coming back
